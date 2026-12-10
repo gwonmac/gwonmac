@@ -73,6 +73,7 @@ const handlerState = Object.freeze({
   frameCalls: 26,
   originalCalls: 27,
   storageCalls: 28,
+  clock: 29,
 });
 
 const storageState = Object.freeze({
@@ -90,16 +91,17 @@ const storageState = Object.freeze({
 
 function handlerModule(): Uint8Array {
   const build = ENHANCEMENT_BUILDS[0]!;
-  const certificate = build.quickItemMove!;
+  const certificate = { ...build.quickItemMove!, timer: { ...build.quickItemMove!.timer, functionIndex: 15 } };
   const layout = { ...build.preGameControls!.layout, contextRoot: 32, gameContextSlot: 0 };
   const types = concat(
-    uleb(6),
+    uleb(7),
     op(0x60), uleb(1), op(0x7f), uleb(1), op(0x7f),
     op(0x60), uleb(3), op(0x7f, 0x7f, 0x7f), uleb(0),
     op(0x60), uleb(2), op(0x7f, 0x7f), uleb(1), op(0x7f),
     op(0x60), uleb(4), op(0x7f, 0x7f, 0x7f, 0x7f), uleb(0),
     op(0x60), uleb(3), op(0x7f, 0x7f, 0x7f), uleb(1), op(0x7f),
     op(0x60), uleb(0), uleb(0),
+    op(0x60), uleb(0), uleb(1), op(0x7f),
   );
   const returnGlobal = (index: number) => concat(uleb(0), global(index), op(0x0b));
   const frameDispatch = concat(
@@ -148,15 +150,15 @@ function handlerModule(): Uint8Array {
     WASM_HEADER,
     encodeSection({ id: 1, body: types }),
     encodeSection({ id: 3, body: concat(
-      uleb(15), uleb(0), uleb(0), uleb(1), uleb(0), uleb(2), uleb(3), uleb(2), uleb(4), uleb(2),
-      uleb(2), uleb(5), uleb(1), uleb(1), uleb(2), uleb(0),
+      uleb(16), uleb(0), uleb(0), uleb(1), uleb(0), uleb(2), uleb(3), uleb(2), uleb(4), uleb(2),
+      uleb(2), uleb(5), uleb(1), uleb(1), uleb(2), uleb(0), uleb(6),
     ) }),
     encodeSection({ id: 5, body: concat(uleb(1), op(0x00), uleb(1)) }),
     encodeSection({ id: 6, body: concat(
-      uleb(29), mutableGlobal(1), mutableGlobal(1), mutableGlobal(2_048),
+      uleb(30), mutableGlobal(1), mutableGlobal(1), mutableGlobal(2_048),
       mutableGlobal(), mutableGlobal(1), mutableGlobal(), mutableGlobal(),
       mutableGlobal(256), ...Array.from({ length: 12 }, () => mutableGlobal()),
-      ...Array.from({ length: 9 }, () => mutableGlobal()),
+      ...Array.from({ length: 10 }, () => mutableGlobal()),
     ) }),
     encodeSection({ id: 7, body: concat(
       uleb(16 + stateExports.length),
@@ -192,6 +194,7 @@ function handlerModule(): Uint8Array {
       quickItemMoveSlotWrapper(11, 8, false, 0),
       quickItemMoveConfigure(globals, 20),
       quickItemMoveModifiers(globals),
+      returnGlobal(handlerState.clock),
     ]) }),
   );
 }
@@ -639,6 +642,27 @@ test("trade edits reject full, duplicate, absent and malformed offer rows", asyn
     }
     f.click(); f.drain(); f.noMoves();
   }
+});
+
+test("trade clicks wait for the server before repeating an item or passing seven", async () => {
+  const f = await clickFixture(); f.setTrade(1);
+  const sent = (id: number) => { f.u32(4_192, id); f.click(); f.drain(); return f.state("frameCalls").value; };
+  const offer = (...ids: number[]) => { f.u32(f.trade + 28, ids.length); ids.forEach((id, row) => f.u32(f.offer + row * 8, id)); };
+  assert.equal(sent(f.itemId), 1);
+  assert.equal(sent(f.itemId), 1, "an add the server has not confirmed cannot repeat");
+  offer(f.itemId);
+  for (const id of [2, 3, 4, 5, 6, 7]) sent(id);
+  assert.equal(sent(8), 7, "one confirmed and six waiting adds fill the offer");
+  f.state("clock").value = 3_000;
+  assert.equal(sent(8), 8, "unanswered adds become retryable after the timeout");
+
+  // Removal: the own offer row stays listed until the server confirms.
+  f.setTrade(1, "own"); offer(f.itemId, 8);
+  assert.equal(sent(f.itemId), 9);
+  assert.equal(f.state("frameAction").value, 9);
+  assert.equal(sent(f.itemId), 9, "a removal the server has not confirmed cannot repeat");
+  f.setTrade(1); offer(8);
+  assert.equal(sent(f.itemId), 10, "a confirmed removal frees the item for a new add");
 });
 
 test("busy or disabled quick moves do not replay; Change Offer enables new clicks", async () => {

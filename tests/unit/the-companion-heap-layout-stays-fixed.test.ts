@@ -53,17 +53,17 @@ test("the Tools companion allocates the same regions in the same order", async (
   ]);
   assert.deepEqual(extension.ownedRegions().map(({ name, pointer, size, align }) => [name, pointer, size, align]), [
     ["friend snapshot", 4096, 12312, 4],
-    ["Quick Item Move payload", 16416, 1580, 4],
-    ["whispers", 18000, 9828, 4],
-    ["chat-print", 27840, 512, 4],
-    ["skill slots", 28352, 164, 4],
-    ["skill cooldowns", 28528, 60, 4],
-    ["alcohol", 28592, 32, 4],
-    ["progress", 28624, 18632, 4],
-    ["player effects", 47264, 1572, 4],
-    ["effect icons", 48848, 1340, 4],
-    ["storage payload", 50192, 12, 4],
-    ["travel payload", 50208, 16, 4],
+    ["Quick Item Move payload", 16416, 1664, 4],
+    ["whispers", 18080, 9828, 4],
+    ["chat-print", 27920, 512, 4],
+    ["skill slots", 28432, 164, 4],
+    ["skill cooldowns", 28608, 60, 4],
+    ["alcohol", 28672, 32, 4],
+    ["progress", 28704, 18632, 4],
+    ["player effects", 47344, 1572, 4],
+    ["effect icons", 48928, 1340, 4],
+    ["storage payload", 50272, 12, 4],
+    ["travel payload", 50288, 16, 4],
   ]);
   assert.deepEqual(Object.keys(extension.kernelRegions), [
     "friendRoot", "friends", "whispers", "skillSlots", "skillCooldowns", "alcohol", "progress",
