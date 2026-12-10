@@ -72,7 +72,7 @@ describe("Enhancement re-certification input", () => {
     assert.equal(WebAssembly.validate(new Uint8Array(postTemplate)), true);
 
     const report = inspectPostTemplateEnhancementBytes(
-      "a".repeat(64),
+      WASM_HEADER.slice(),
       postTemplate,
       "structurally-derived",
       MESSAGE_ANCHORS,
