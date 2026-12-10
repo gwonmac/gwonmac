@@ -32,9 +32,6 @@ import TravelDestinationPicker from "./TravelDestinationPicker.vue";
 
 const props = defineProps<{
   host: TravelHost;
-  visible: boolean;
-  nativeDialog?: boolean;
-  inset?: boolean;
   /** In the Hub, whether Esc on an empty query returns to a parent page; Travel opened by its shortcut closes instead. */
   hubParent?: boolean;
   preferences?: ReturnType<typeof useTravelPreferences>;
@@ -92,7 +89,7 @@ const {
   pending: preferenceWritePending,
   disabled: preferenceControlsDisabled,
 } = travelPreferences;
-let visibilityLoad = 0;
+let openLoad = 0;
 
 const hasQuery = computed(() => normaliseTravelTerm(query.value).length > 0);
 const travelPending = computed(() => props.host.attempt.value.status !== "idle");
@@ -304,7 +301,7 @@ const active = computed({
 const activeDestination = computed(() => selectableDestinations.value[active.value] ?? null);
 const activeResultId = computed(() => resultId(active.value));
 onBeforeUnmount(() => {
-  visibilityLoad++;
+  openLoad++;
   emit("remember", { query: query.value, selected: activeResultId.value, mode: mode.value,
     editingSlot: editingShortcutSlot.value, addingPhrase: addingPhrase.value,
     phrase: newPhraseTerm.value, mapId: newPhraseMapId.value,
@@ -506,10 +503,13 @@ watch(results, (next) => {
     (result) => result.kind === "guild-hall" ? [] : [result.mapId],
   ));
 });
-watch([mode, () => props.visible], () => {pressed = null; emit("pageChanged");});
-watch(() => props.visible, async (visible) => {
-  if (!visible) return;
-  const load = ++visibilityLoad;
+watch(mode, () => {pressed = null; emit("pageChanged");});
+/**
+ * A Travel page is created when it opens, so opening runs once, here in setup: start fresh unless
+ * the page resumes, then load the player's preferences and history and restore a resumed page.
+ */
+async function open(): Promise<void> {
+  const load = ++openLoad;
   hover.release();
   if (!props.resume) {
     query.value = ""; activeKey.value = null; mode.value = "travel";
@@ -518,13 +518,13 @@ watch(() => props.visible, async (visible) => {
   feedback.value = "";
   phraseError.value = "";
   await nextTick();
-  if (!props.resume && load === visibilityLoad) input.value?.focus({ preventScroll: true });
+  if (!props.resume && load === openLoad) input.value?.focus({ preventScroll: true });
   try {
     const [preferencesLoaded] = await Promise.all([
       travelPreferences.load(),
       props.host.loadHistory(),
     ]);
-    if (!preferencesLoaded || load !== visibilityLoad) return;
+    if (!preferencesLoaded || load !== openLoad) return;
     if (props.resume) {
       await nextTick();
       const selected = props.resume.selected;
@@ -538,7 +538,8 @@ watch(() => props.visible, async (visible) => {
   } catch {
     setFeedback("Travel preferences could not be loaded. Reopen Travel to try again.", "danger");
   }
-}, { immediate: true, flush: "post" });
+}
+void open();
 
 async function selectMode(next: PaletteMode, focus: "search" | "settings" = "search"): Promise<void> {
   query.value = "";
@@ -830,9 +831,9 @@ function selectOnly(event: MouseEvent, index: number): void {
 function pickPrimary(event: MouseEvent): void {
   if (event.detail <= 1) runActive();
 }
-/** In the Hub a press on a destination keeps the keyboard in search, where the selection lives. */
+/** A press on a destination keeps the keyboard in search, where the selection lives. */
 function keepSearchFocus(event: MouseEvent): void {
-  if (props.inset) event.preventDefault();
+  event.preventDefault();
 }
 
 /**
@@ -860,7 +861,7 @@ function moveActive(event: KeyboardEvent): boolean {
   const boxes = grid ? entries.map((_, index) => { const button = element(index); return button ? paintedBox(button) : { top: 0, left: 0 }; }) : undefined;
   const move = navTarget(event, { index: active.value, count: entries.length, usable: (index) => selectable(entries[index]!), boxes }, {
     vertical: grid ? "row" : "step",
-    horizontal: props.inset && grid,
+    horizontal: grid,
     page: listPage(palette.value?.querySelector<HTMLElement>(".travel-body"), element(active.value)),
   });
   if (!move) return false;
@@ -892,14 +893,14 @@ function selectShortcut(slot: number): void {
 }
 
 function onKeydown(event: KeyboardEvent): void {
-  if (!props.visible || event.isComposing) return;
+  if (event.isComposing) return;
   const plainArrow = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
   const atStart = event.target === input.value && input.value?.selectionStart === 0 && input.value.selectionEnd === 0;
   // The keyboard stays in search, which moves one selection over the destinations.
   if (mode.value === "travel" && event.target === input.value && moveActive(event)) return;
   // In the Hub, ⌘⌫ leaves Customize like Esc; an open picker closes first, and from the
   // destination list the press is the Hub's own Back.
-  if (props.inset && mode.value === "customize" && isHubBackKey(event)
+  if (mode.value === "customize" && isHubBackKey(event)
     && !(event.target instanceof Element && event.target.closest("details[open]"))) {
     event.preventDefault();
     if (!event.repeat) void selectMode("travel");
@@ -942,13 +943,13 @@ function onKeydown(event: KeyboardEvent): void {
 </script>
 
 <template>
-  <section ref="palette" v-show="visible" class="travel-palette" @mousedown.capture="$event.detail === 1 && (pressed = null)" :class="{ 'ui-frame': !inset }" :role="nativeDialog ? undefined : 'dialog'" :aria-label="nativeDialog ? undefined : 'Quick Travel'" :aria-busy="preferenceWritePending" @keydown="onKeydown">
+  <section ref="palette" class="travel-palette" @mousedown.capture="$event.detail === 1 && (pressed = null)" :aria-busy="preferenceWritePending" @keydown="onKeydown">
     <div class="travel-search">
       <label for="travel-search-input" :class="{ 'ui-hub-search': !!footer }"><svg v-if="footer" class="travel-search-icon" viewBox="0 0 24 24" aria-hidden="true" v-html="HUB_SEARCH_GLYPH"></svg><svg v-else class="travel-search-icon" viewBox="0 0 20 20" aria-hidden="true" v-html="SEARCH_GLYPH"></svg><input id="travel-search-input" data-focus-key="travel-search-input" ref="input" v-model="query" role="combobox" aria-label="Destination, phrase, or friend" :aria-controls="mode === 'travel' ? hasQuery ? 'travel-results' : 'travel-panel' : undefined" aria-autocomplete="list" aria-haspopup="listbox" :aria-activedescendant="mode === 'travel' && activeResultId ? `travel-${activeResultId}` : undefined" :aria-expanded="mode === 'travel' && selectableDestinations.length > 0" autocomplete="off" spellcheck="false" :maxlength="TRAVEL_SEARCH_QUERY_LIMIT" placeholder="Search destinations or friends…"></label>
     </div>
 
-    <!-- In the Hub the cog leads Customize's controls in Tab order (HUB-070); on its own it follows the destinations. -->
-    <div v-if="inset" class="travel-header-actions"><button ref="settingsButton" type="button" class="ui-button travel-customize" data-icon aria-label="Customize Travel" data-focus-key="Customize Travel" title="Customize Travel" :aria-pressed="mode === 'customize'" aria-controls="travel-customize-panel" :disabled="preferenceControlsDisabled" @click="toggleCustomize"><svg viewBox="0 0 24 24" aria-hidden="true"><path :d="GEAR_PATH" /><circle cx="12" cy="12" r="3" /></svg></button></div>
+    <!-- The cog leads Customize's controls in Tab order (HUB-070). -->
+    <div class="travel-header-actions"><button ref="settingsButton" type="button" class="ui-button travel-customize" data-icon aria-label="Customize Travel" data-focus-key="Customize Travel" title="Customize Travel" :aria-pressed="mode === 'customize'" aria-controls="travel-customize-panel" :disabled="preferenceControlsDisabled" @click="toggleCustomize"><svg viewBox="0 0 24 24" aria-hidden="true"><path :d="GEAR_PATH" /><circle cx="12" cy="12" r="3" /></svg></button></div>
     <span class="ui-sr-only" role="status" aria-live="polite" aria-atomic="true">{{ statusText }}</span>
     <span class="ui-sr-only" role="status" aria-live="polite" aria-atomic="true">{{ searchStatusText }}</span>
     <div v-if="urgentNoticeVisible" class="travel-notice" :data-level="statusLevel" aria-hidden="true">{{ statusText }}</div>
@@ -960,7 +961,7 @@ function onKeydown(event: KeyboardEvent): void {
           <span class="travel-result-identity">
             <svg v-if="result.kind === 'friend'" class="travel-player-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="6.5" r="3" /><path d="M4.5 17c.6-3.1 2.4-4.7 5.5-4.7s4.9 1.6 5.5 4.7" /></svg>
             <svg v-else-if="result.kind === 'guild-hall'" class="travel-player-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5 16 5v4.4c0 3.7-2.2 6.4-6 8.1-3.8-1.7-6-4.4-6-8.1V5l6-2.5Z" /><path d="M7.2 9.7h5.6M10 6.8v5.8" /></svg>
-            <svg v-if="inset" class="travel-place-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 8-8 10-8-10 8-8Z"/><circle cx="12" cy="10" r="2.5"/></svg><span><strong v-if="result.kind !== 'destination'">{{ searchResultTitle(result) }}</strong><strong v-else><template v-for="(part, partIndex) in highlightTravelDestinationName(result.destination, query)" :key="partIndex"><mark v-if="part.match">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template></strong><small>{{ searchResultSubtitle(result) }}</small></span>
+            <svg class="travel-place-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 8-8 10-8-10 8-8Z"/><circle cx="12" cy="10" r="2.5"/></svg><span><strong v-if="result.kind !== 'destination'">{{ searchResultTitle(result) }}</strong><strong v-else><template v-for="(part, partIndex) in highlightTravelDestinationName(result.destination, query)" :key="partIndex"><mark v-if="part.match">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template></strong><small>{{ searchResultSubtitle(result) }}</small></span>
           </span>
           <span class="travel-result-context"><span class="travel-match" :data-unavailable="result.disabledReason !== null || undefined">{{ searchResultContext(result) }}</span><small v-if="result.disabledReason !== null" class="travel-unavailable-reason">{{ result.disabledReason }}</small></span>
         </button>
@@ -968,23 +969,23 @@ function onKeydown(event: KeyboardEvent): void {
       <div v-else class="ui-empty travel-empty"><strong>{{ emptySearchTitle }}</strong><p>{{ emptySearchHelp }}</p><button type="button" class="ui-button" @click="clearSearch">Clear search</button></div>
     </section>
 
-    <section v-else-if="mode === 'travel'" id="travel-panel" class="ui-scroll travel-body" :role="inset ? 'listbox' : 'region'" aria-label="Travel" @pointerleave="hover.release()">
-      <section v-if="showingSmallCatalogue" class="travel-section travel-available" :role="inset ? 'group' : undefined" aria-labelledby="travel-available-title">
+    <section v-else-if="mode === 'travel'" id="travel-panel" class="ui-scroll travel-body" role="listbox" aria-label="Travel" @pointerleave="hover.release()">
+      <section v-if="showingSmallCatalogue" class="travel-section travel-available" role="group" aria-labelledby="travel-available-title">
         <header class="travel-section-head"><h2 id="travel-available-title">{{ browseUnlocksKnown && !browseIncludesLockedCurrent ? 'Available destinations' : 'Destinations' }}</h2><span>{{ browseCountText }}</span></header>
         <div id="travel-available" class="travel-recent-grid">
-          <button v-for="destination in browseDestinations" :id="`travel-map-${destination.mapId}`" :data-focus-key="`travel-map-${destination.mapId}`" :tabindex="inset ? -1 : undefined" :role="inset ? 'option' : undefined" :aria-selected="inset ? activeResultId === `map-${destination.mapId}` : undefined" :data-active="activeResultId === `map-${destination.mapId}` || undefined" :key="destination.mapId" type="button" class="travel-recent ui-row" :data-current="destination.mapId === currentMapId || undefined" :disabled="travelPending || host.unavailable !== null || destination.mapId === currentMapId" :aria-current="destination.mapId === currentMapId ? 'location' : undefined" :aria-label="browseDestinationLabel(destination)" @pointermove="moved($event) && activateBrowseDestination(destination.mapId)" @mousedown="keepSearchFocus" @click="pick($event, selectableDestinations.findIndex((entry) => resultDestination(entry)?.mapId === destination.mapId))" @contextmenu="selectOnly($event, selectableDestinations.findIndex((entry) => resultDestination(entry)?.mapId === destination.mapId))"><svg v-if="inset" class="travel-place-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 8-8 10-8-10 8-8Z"/><circle cx="12" cy="10" r="2.5"/></svg><span><strong>{{ destination.name }}</strong><small>{{ destination.campaign }}</small></span><span class="travel-destination-context"><span v-if="shortcutNumber(destination.mapId) !== null" class="travel-shortcut-context" :title="`Shortcut ${shortcutNumber(destination.mapId)}`" aria-hidden="true">{{ shortcutNumber(destination.mapId) }}</span><span v-if="destination.mapId === currentMapId" class="travel-current">Current</span><span v-else-if="wasRecentlyVisited(destination.mapId)" class="travel-current">Recent</span><svg v-else viewBox="0 0 20 20" aria-hidden="true"><path d="m7 4 6 6-6 6" /></svg></span></button>
+          <button v-for="destination in browseDestinations" :id="`travel-map-${destination.mapId}`" :data-focus-key="`travel-map-${destination.mapId}`" tabindex="-1" role="option" :aria-selected="activeResultId === `map-${destination.mapId}`" :data-active="activeResultId === `map-${destination.mapId}` || undefined" :key="destination.mapId" type="button" class="travel-recent ui-row" :data-current="destination.mapId === currentMapId || undefined" :disabled="travelPending || host.unavailable !== null || destination.mapId === currentMapId" :aria-current="destination.mapId === currentMapId ? 'location' : undefined" :aria-label="browseDestinationLabel(destination)" @pointermove="moved($event) && activateBrowseDestination(destination.mapId)" @mousedown="keepSearchFocus" @click="pick($event, selectableDestinations.findIndex((entry) => resultDestination(entry)?.mapId === destination.mapId))" @contextmenu="selectOnly($event, selectableDestinations.findIndex((entry) => resultDestination(entry)?.mapId === destination.mapId))"><svg class="travel-place-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 8-8 10-8-10 8-8Z"/><circle cx="12" cy="10" r="2.5"/></svg><span><strong>{{ destination.name }}</strong><small>{{ destination.campaign }}</small></span><span class="travel-destination-context"><span v-if="shortcutNumber(destination.mapId) !== null" class="travel-shortcut-context" :title="`Shortcut ${shortcutNumber(destination.mapId)}`" aria-hidden="true">{{ shortcutNumber(destination.mapId) }}</span><span v-if="destination.mapId === currentMapId" class="travel-current">Current</span><span v-else-if="wasRecentlyVisited(destination.mapId)" class="travel-current">Recent</span><svg v-else viewBox="0 0 20 20" aria-hidden="true"><path d="m7 4 6 6-6 6" /></svg></span></button>
         </div>
       </section>
-      <section v-else-if="recentDestinations.length" class="travel-section travel-history" :role="inset ? 'group' : undefined" aria-labelledby="travel-history-title">
+      <section v-else-if="recentDestinations.length" class="travel-section travel-history" role="group" aria-labelledby="travel-history-title">
         <header class="travel-section-head"><h2 id="travel-history-title">Recent</h2></header>
-        <div class="travel-recent-grid" :tabindex="inset ? -1 : undefined">
-          <button v-for="(destination, index) in recentDestinations" :id="`travel-recent-${destination.mapId}`" :data-focus-key="`travel-recent-${destination.mapId}`" :key="destination.mapId" :tabindex="inset ? -1 : undefined" :data-active="active === index || undefined" :role="inset ? 'option' : undefined" :aria-selected="inset ? active === index : undefined" @pointermove="moved($event) && (active = index)" type="button" class="travel-recent ui-row" :disabled="travelPending || host.unavailable !== null" :aria-label="`Travel to recent destination ${destination.name}, ${destination.campaign}`" @mousedown="keepSearchFocus" @click="pick($event, index)" @contextmenu="selectOnly($event, index)"><svg v-if="inset" class="travel-place-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 8-8 10-8-10 8-8Z"/><circle cx="12" cy="10" r="2.5"/></svg><span><strong>{{ destination.name }}</strong><small>{{ destination.campaign }}</small></span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m7 4 6 6-6 6" /></svg></button>
+        <div class="travel-recent-grid" tabindex="-1">
+          <button v-for="(destination, index) in recentDestinations" :id="`travel-recent-${destination.mapId}`" :data-focus-key="`travel-recent-${destination.mapId}`" :key="destination.mapId" tabindex="-1" :data-active="active === index || undefined" role="option" :aria-selected="active === index" @pointermove="moved($event) && (active = index)" type="button" class="travel-recent ui-row" :disabled="travelPending || host.unavailable !== null" :aria-label="`Travel to recent destination ${destination.name}, ${destination.campaign}`" @mousedown="keepSearchFocus" @click="pick($event, index)" @contextmenu="selectOnly($event, index)"><svg class="travel-place-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 8-8 10-8-10 8-8Z"/><circle cx="12" cy="10" r="2.5"/></svg><span><strong>{{ destination.name }}</strong><small>{{ destination.campaign }}</small></span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m7 4 6 6-6 6" /></svg></button>
         </div>
       </section>
-      <section class="travel-section travel-favorites" :role="inset ? 'group' : undefined" aria-labelledby="travel-favorites-title">
+      <section class="travel-section travel-favorites" role="group" aria-labelledby="travel-favorites-title">
         <header class="travel-section-head"><h2 id="travel-favorites-title">Favourites</h2><span>1–9 select</span></header>
         <div v-if="assignedShortcuts.length" class="travel-favorite-grid">
-          <button v-for="(row, index) in assignedShortcuts" :id="`travel-favorite-${row.index}`" :data-focus-key="`travel-favorite-${row.index}`" :key="row.index" :tabindex="inset ? -1 : undefined" :data-active="active === leadingDestinations.length + index || undefined" :role="inset ? 'option' : undefined" :aria-selected="inset ? active === leadingDestinations.length + index : undefined" @pointermove="moved($event) && (active = leadingDestinations.length + index)" type="button" class="travel-favorite ui-raised" :title="row.destination?.mapId === currentMapId ? `${row.destination?.name} · Current location` : row.destination?.name" :data-current="row.destination?.mapId === currentMapId || undefined" :disabled="travelPending || host.unavailable !== null || row.destination?.mapId === currentMapId" :aria-label="row.destination?.mapId === currentMapId ? `${row.destination?.name}, current location, shortcut ${row.index + 1}` : `Travel to ${row.destination?.name}, shortcut ${row.index + 1}`" @mousedown="keepSearchFocus" @click="pick($event, leadingDestinations.length + index)" @contextmenu="selectOnly($event, leadingDestinations.length + index)"><svg v-if="inset" class="travel-place-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 8-8 10-8-10 8-8Z"/><circle cx="12" cy="10" r="2.5"/></svg><template v-if="inset"><span>{{ row.destination && favoriteLabel(row.destination) }}</span><b>{{ row.index + 1 }}</b></template><template v-else><b>{{ row.index + 1 }}</b><span>{{ row.destination && favoriteLabel(row.destination) }}</span></template></button>
+          <button v-for="(row, index) in assignedShortcuts" :id="`travel-favorite-${row.index}`" :data-focus-key="`travel-favorite-${row.index}`" :key="row.index" tabindex="-1" :data-active="active === leadingDestinations.length + index || undefined" role="option" :aria-selected="active === leadingDestinations.length + index" @pointermove="moved($event) && (active = leadingDestinations.length + index)" type="button" class="travel-favorite ui-raised" :title="row.destination?.mapId === currentMapId ? `${row.destination?.name} · Current location` : row.destination?.name" :data-current="row.destination?.mapId === currentMapId || undefined" :disabled="travelPending || host.unavailable !== null || row.destination?.mapId === currentMapId" :aria-label="row.destination?.mapId === currentMapId ? `${row.destination?.name}, current location, shortcut ${row.index + 1}` : `Travel to ${row.destination?.name}, shortcut ${row.index + 1}`" @mousedown="keepSearchFocus" @click="pick($event, leadingDestinations.length + index)" @contextmenu="selectOnly($event, leadingDestinations.length + index)"><svg class="travel-place-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 8-8 10-8-10 8-8Z"/><circle cx="12" cy="10" r="2.5"/></svg><span>{{ row.destination && favoriteLabel(row.destination) }}</span><b>{{ row.index + 1 }}</b></button>
         </div>
         <div v-else class="ui-empty"><strong>No favourites yet</strong><p>Use the cog button to assign destinations to number keys.</p></div>
       </section>
@@ -1007,7 +1008,6 @@ function onKeydown(event: KeyboardEvent): void {
         <p v-if="phraseError" id="travel-phrase-error" class="ui-field-error travel-phrase-error">{{ phraseError }}</p>
       </section>
     </section>
-    <footer v-if="!footer || (statusText && !urgentNoticeVisible)" class="travel-footer"><span v-if="statusText && !urgentNoticeVisible" :data-level="statusLevel" aria-hidden="true">{{ statusText }}</span><template v-if="!footer"><span v-if="hasQuery && hasSelectableDestination" class="travel-key-hints"><kbd class="ui-kbd">↑↓</kbd> choose <kbd class="ui-kbd">↵</kbd> travel <kbd class="ui-kbd">⌘1–9</kbd> save <template v-if="inset"><kbd class="ui-kbd">⌘</kbd><kbd class="ui-kbd">⌫</kbd> back</template></span><span v-else-if="showingSmallCatalogue" class="travel-key-hints"><kbd class="ui-kbd">←→ ↑↓</kbd> choose <kbd class="ui-kbd">↵</kbd> travel <kbd class="ui-kbd">⌘1–9</kbd> save <template v-if="inset"><kbd class="ui-kbd">⌘</kbd><kbd class="ui-kbd">⌫</kbd> back</template></span><span v-else-if="mode === 'travel' && !hasQuery" class="travel-key-hints"><kbd class="ui-kbd">←→ ↑↓</kbd> choose <kbd class="ui-kbd">↵</kbd> travel <kbd class="ui-kbd">Esc</kbd> {{ inset && !hubParent ? "close" : "back" }} <template v-if="inset"><kbd class="ui-kbd">⌘</kbd><kbd class="ui-kbd">⌫</kbd> back</template></span><span v-else-if="mode === 'customize'" class="travel-key-hints"><kbd class="ui-kbd">Esc</kbd> back <template v-if="inset"><kbd class="ui-kbd">⌘</kbd><kbd class="ui-kbd">⌫</kbd> back</template></span><button v-if="mode === 'travel'" type="button" class="ui-button travel-primary" data-variant="primary" tabindex="-1" :disabled="!canRunActive" @mousedown="keepSearchFocus" @click="pickPrimary">{{ primaryLabel }}<kbd v-if="canRunActive" aria-hidden="true">↵</kbd></button></template></footer>
-    <div v-if="!inset" class="travel-header-actions"><button ref="settingsButton" type="button" class="ui-button travel-customize" data-icon aria-label="Customize Travel" data-focus-key="Customize Travel" title="Customize Travel" :aria-pressed="mode === 'customize'" aria-controls="travel-customize-panel" :disabled="preferenceControlsDisabled" @click="toggleCustomize"><svg viewBox="0 0 24 24" aria-hidden="true"><path :d="GEAR_PATH" /><circle cx="12" cy="12" r="3" /></svg></button><button type="button" class="ui-window-close travel-close" aria-label="Close Quick Travel" data-focus-key="Close Quick Travel" @click="emit('close')">×</button></div>
+    <footer v-if="!footer || (statusText && !urgentNoticeVisible)" class="travel-footer"><span v-if="statusText && !urgentNoticeVisible" :data-level="statusLevel" aria-hidden="true">{{ statusText }}</span><template v-if="!footer"><span v-if="hasQuery && hasSelectableDestination" class="travel-key-hints"><kbd class="ui-kbd">↑↓</kbd> choose <kbd class="ui-kbd">↵</kbd> travel <kbd class="ui-kbd">⌘1–9</kbd> save <kbd class="ui-kbd">⌘</kbd><kbd class="ui-kbd">⌫</kbd> back</span><span v-else-if="showingSmallCatalogue" class="travel-key-hints"><kbd class="ui-kbd">←→ ↑↓</kbd> choose <kbd class="ui-kbd">↵</kbd> travel <kbd class="ui-kbd">⌘1–9</kbd> save <kbd class="ui-kbd">⌘</kbd><kbd class="ui-kbd">⌫</kbd> back</span><span v-else-if="mode === 'travel' && !hasQuery" class="travel-key-hints"><kbd class="ui-kbd">←→ ↑↓</kbd> choose <kbd class="ui-kbd">↵</kbd> travel <kbd class="ui-kbd">Esc</kbd> {{ hubParent ? "back" : "close" }} <kbd class="ui-kbd">⌘</kbd><kbd class="ui-kbd">⌫</kbd> back</span><span v-else-if="mode === 'customize'" class="travel-key-hints"><kbd class="ui-kbd">Esc</kbd> back <kbd class="ui-kbd">⌘</kbd><kbd class="ui-kbd">⌫</kbd> back</span><button v-if="mode === 'travel'" type="button" class="ui-button travel-primary" data-variant="primary" tabindex="-1" :disabled="!canRunActive" @mousedown="keepSearchFocus" @click="pickPrimary">{{ primaryLabel }}<kbd v-if="canRunActive" aria-hidden="true">↵</kbd></button></template></footer>
   </section>
 </template>

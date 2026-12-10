@@ -84,7 +84,7 @@ function fixture(options: Readonly<{
     traceSearch,
   };
   const wrapper = mount(TravelPalette, {
-    props: { host, visible: true },
+    props: { host },
     ...(attachTo === undefined ? {} : { attachTo }),
   });
   return {
@@ -147,13 +147,13 @@ describe("TravelPalette", () => {
     expect(wrapper.findAll(".travel-favorite")).toHaveLength(6);
     expect(wrapper.text()).toContain("Lion's Arch");
     expect(wrapper.findAll(".travel-favorite").map((favorite) => favorite.text())).toEqual([
-      "1Ascalon",
-      "2Lion's Arch",
-      "3Kamadan",
-      "4Kaineng",
+      "Ascalon1",
+      "Lion's Arch2",
+      "Kamadan3",
+      "Kaineng4",
       // A favourite names its place; "Eye" alone named nothing (HUB-191).
-      "5Eye of the North",
-      "6Embark",
+      "Eye of the North5",
+      "Embark6",
     ]);
     expect(wrapper.text()).not.toContain("Travel is the default");
     expect(wrapper.find('label[for="travel-search-input"] > span').exists()).toBe(false);
@@ -163,7 +163,6 @@ describe("TravelPalette", () => {
     expect(wrapper.get("#travel-search-input").attributes("placeholder")).toBe(
       "Search destinations or friends…",
     );
-    expect(wrapper.get('[aria-label="Close Quick Travel"]').element.closest("label")).toBeNull();
     expect(wrapper.find('[role="tablist"]').exists()).toBe(false);
     expect(wrapper.get('[aria-label="Customize Travel"]').attributes("aria-pressed")).toBe("false");
     wrapper.unmount();
@@ -221,7 +220,9 @@ describe("TravelPalette", () => {
     test.wrapper.unmount();
   });
 
-  it("tabs from search through recents and favorites before header actions", async () => {
+  // The keyboard stays in search, which moves the selection: a destination that took Tab would
+  // split one selection into two.
+  it("tabs from search to the cog, never onto a destination", async () => {
     const { wrapper } = fixture({ history: [449] });
     await flushPromises();
     const controls = wrapper.findAll("input, button").filter(({ element }) =>
@@ -229,12 +230,11 @@ describe("TravelPalette", () => {
       && element.getAttribute("tabindex") !== "-1"
     );
 
-    expect(controls[0]?.attributes("aria-label")).toBe("Destination, phrase, or friend");
-    expect(controls[1]?.classes()).toContain("travel-recent");
-    expect(controls.slice(2, -2).every((control) =>
-      control.classes().includes("travel-favorite"))).toBe(true);
-    expect(controls.at(-2)?.attributes("aria-label")).toBe("Customize Travel");
-    expect(controls.at(-1)?.attributes("aria-label")).toBe("Close Quick Travel");
+    expect(wrapper.findAll(".travel-recent, .travel-favorite").length).toBeGreaterThan(0);
+    expect(controls.map((control) => control.attributes("aria-label"))).toEqual([
+      "Destination, phrase, or friend",
+      "Customize Travel",
+    ]);
     wrapper.unmount();
   });
 
@@ -860,15 +860,16 @@ describe("TravelPalette", () => {
   });
 
   it("keeps a delayed host failure visible when Travel reopens", async () => {
-    const { wrapper, notice } = fixture();
+    const { wrapper: closed, host, notice } = fixture();
     await flushPromises();
-    await wrapper.setProps({ visible: false });
+    closed.unmount();
 
     notice.value = {
       message: "Guild Wars did not confirm arrival. Travel is ready to try again.",
       level: "warning",
     };
-    await wrapper.setProps({ visible: true });
+    // Opening Travel again mounts a new page over the same host.
+    const wrapper = mount(TravelPalette, { props: { host } });
     await flushPromises();
 
     expect(wrapper.text()).toContain("did not confirm arrival");

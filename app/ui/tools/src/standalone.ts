@@ -18,8 +18,6 @@ import { mountWhispers } from "./whispers-mount";
 import { createWhisperSession } from "../../../shared/whisper-session";
 import { createDemoHost } from "./host";
 import { mountToolsApp } from "./mount";
-import { createDemoTravelHost } from "../../../features/travel/ui/travel-host";
-import { mountTravelPalette } from "../../../features/travel/ui/travel-mount";
 import { createDemoTradeHost } from "./trade-host";
 import { mountTradeChat } from "./trade-mount";
 
@@ -94,12 +92,6 @@ if (params.has("elites")) {
     mode: "standalone",
     initiallyVisible: true,
   });
-} else if (params.has("travel")) {
-  mountTravelPalette(target, {
-    host: createDemoTravelHost(),
-    initiallyVisible: true,
-  });
-  target.dataset.ready = "true";
 } else {
   mountToolsApp(target, {
     host: createDemoHost(window.localStorage),
