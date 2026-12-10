@@ -16,13 +16,6 @@ import electronConfig from "../electron/playwright.config.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
-// Files no job can run, with the reason. Each entry must still exist and still
-// have no runner, so a fixed or deleted file also fails until its entry goes.
-const UNRUN = new Map([
-  ["tests/native/friend-invalidation-evidence.test.ts", "pinned to one retired client (tests/fixtures/native-friends.ts INPUT_SHA256)"],
-  ["tests/native/friend-lifecycle-evidence.test.ts", "pinned to one retired client (tests/fixtures/native-friends.ts INPUT_SHA256)"],
-]);
-
 const tracked = execFileSync("git", ["ls-files", "tests"], { cwd: root, encoding: "utf8" })
   .split("\n")
   .filter(Boolean);
@@ -109,8 +102,7 @@ function electronSteps(steps: readonly string[]): string[] {
 test("every test file matches a command that a workflow runs", () => {
   const matchers = runners();
   const unrun = testFiles.filter((file) => !matchers.some((matches) => matches(file)));
-  assert.deepEqual(unrun.filter((file) => !UNRUN.has(file)), [], "these test files run in no job");
-  assert.deepEqual([...UNRUN.keys()].filter((file) => !unrun.includes(file)), [], "these UNRUN entries now run or are gone");
+  assert.deepEqual(unrun, [], "these test files run in no job");
 });
 
 // Specs say which job runs them with tags (@journey, @macos). A file list in a
