@@ -150,8 +150,6 @@ export type FeatureOption = Readonly<{
   key: FeatureSettingKey;
   label: string;
   help: string;
-  /** The switch this option works under: while it is off, the option is dimmed. */
-  dependsOn?: string;
   /** The label beside its name while it is still in development (STAGE_LABELS). */
   stageLabel?: string;
 }> & (
@@ -168,8 +166,7 @@ export function featureOptions(feature: CardFeature, stage: ReleaseStage, place:
   const specs: Readonly<Record<string, SettingSpec<unknown>>> = "settings" in feature ? feature.settings : {};
   return featureOptionKeys(feature, place).filter((key) => settingShown(key, stage)).map((key): FeatureOption => {
     const spec = specs[key]!;
-    const text = { key, label: spec.label ?? key, help: spec.help ?? "", ...(spec.dependsOn ? { dependsOn: spec.dependsOn } : {}),
-      ...(spec.stage ? { stageLabel: STAGE_LABELS[spec.stage] } : {}) };
+    const text = { key, label: spec.label ?? key, help: spec.help ?? "", ...(spec.stage ? { stageLabel: STAGE_LABELS[spec.stage] } : {}) };
     if (spec.kind === "boolean") return { ...text, kind: "switch" };
     if (spec.kind === "integer" && spec.range) return { ...text, kind: "range", min: spec.range.min, max: spec.range.max, unit: spec.unit ?? "" };
     if (spec.kind === "enum" && spec.values) return { ...text, kind: "choice", choices: spec.values.map((value) => ({ value, label: spec.choices?.[String(value)] ?? String(value) })) };
