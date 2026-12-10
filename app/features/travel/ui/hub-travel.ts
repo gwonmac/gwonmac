@@ -64,7 +64,7 @@ export function createHubTravel(host: TravelHost, hub: HubPresenter<HTMLElement>
     return (target, back, footer) => {
       active = true;
       const app = createApp({ setup: () => () => h(TravelPalette, {
-        host, preferences, footer, leaveArea, onPageChanged: () => hub.pageChanged?.(), ...(resume ? { resume } : {}), onRemember: state => { resume = state; }, inset: true, hubParent: !!hub.hasParent, visible: true, nativeDialog: true, onClose: back,
+        host, preferences, footer, leaveArea, onPageChanged: () => hub.pageChanged?.(), ...(resume ? { resume } : {}), onRemember: state => { resume = state; }, hubParent: !!hub.hasParent, onClose: back,
         // A trip ends the task: the Hub closes, whether Travel opened from Home or by Command-T (HUB-017).
         onTravelled: () => hub.close(),
       }) });

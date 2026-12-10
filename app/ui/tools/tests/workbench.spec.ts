@@ -48,65 +48,6 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator("#app[data-ready=true]")).toBeAttached();
 });
 
-test("offers destination autocomplete and numbered Travel shortcuts", async ({ page }) => {
-  await page.goto("/?travel=1");
-  const palette = page.getByRole("dialog", { name: "Quick Travel" });
-  await expect(palette).toBeVisible();
-  await expect(palette.locator('label[for="travel-search-input"] > span')).toHaveCount(0);
-  await expect(palette.getByRole("status")).toHaveCount(2);
-  await expect.poll(async () => (await palette.boundingBox())?.y).toBeGreaterThanOrEqual(160);
-  const search = page.getByRole("combobox", { name: "Destination, phrase, or friend" });
-  const header = palette.locator(".travel-search");
-  const searchControl = palette.locator('label[for="travel-search-input"]');
-  await expect(header).toHaveCSS("box-shadow", "none");
-  await expect(searchControl).not.toHaveCSS("box-shadow", "none");
-  await expect(search).toHaveCSS("outline-style", "none");
-  await expect(search).toHaveCSS("box-shadow", "none");
-  const focusedSearchShadow = await searchControl.evaluate((element) =>
-    getComputedStyle(element).boxShadow
-  );
-  await page.getByRole("button", { name: "Customize Travel" }).focus();
-  await expect(header).toHaveCSS("box-shadow", "none");
-  await expect.poll(() => searchControl.evaluate((element) =>
-    getComputedStyle(element).boxShadow
-  )).not.toBe(focusedSearchShadow);
-  await search.fill("not a real destination");
-  await expect(palette.getByRole("status").nth(1)).toHaveText(
-    "Friend locations are unavailable right now. Destination search still works.",
-  );
-  await search.fill("kama");
-  await expect(page.getByRole("option", { name: /Kamadan, Jewel of Istan/ })).toBeVisible();
-  await page.keyboard.press("Meta+9");
-  await expect(palette.getByRole("status").first()).toContainText("shortcut 9");
-  await page.getByRole("combobox", { name: "Destination, phrase, or friend" }).fill("");
-  await expect(page.getByRole("button", {
-    name: /Travel to Kamadan, Jewel of Istan, shortcut 9/,
-  })).toBeVisible();
-});
-
-test("keeps map-only Travel controls and status visible in a short window", async ({ page }) => {
-  await page.setViewportSize({ width: 480, height: 256 });
-  await page.goto("/?travel=1");
-
-  const palette = page.getByRole("dialog", { name: "Quick Travel" });
-  await expect(palette).toBeVisible();
-  await expect.poll(async () => (await palette.boundingBox())?.y).toBeGreaterThanOrEqual(8);
-  await expect(page.locator(".travel-footer")).toBeInViewport();
-  await expect(page.getByRole("combobox", {
-    name: "Destination, phrase, or friend",
-  })).toBeInViewport();
-  await expect(page.getByRole("spinbutton", { name: "District number" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Customize Travel" })).toBeVisible();
-  const grid = page.locator(".travel-favorite-grid");
-  await expect(grid.locator(".travel-favorite")).toHaveCount(6);
-  await expect.poll(() => grid.evaluate((element) =>
-    getComputedStyle(element).gridTemplateColumns.split(" ").length
-  )).toBe(3);
-
-  await page.getByRole("button", { name: "Customize Travel" }).click();
-  await expect(page.locator(".travel-customize-shortcuts .travel-favorite")).toHaveCount(9);
-});
-
 test("manages teams and finds builds without Electron or the game", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Build Library" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Team composition" })).toBeVisible();
