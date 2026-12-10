@@ -10,6 +10,10 @@ import {
   QUICK_ITEM_MOVE_RESERVATION_BYTES,
   QUICK_ITEM_MOVE_RESERVATION_COUNT,
   QUICK_ITEM_MOVE_RESERVATION_OFFSET,
+  QUICK_ITEM_MOVE_TRADE_OFFER_ITEMS as TRADE_MAX_ITEMS,
+  QUICK_ITEM_MOVE_TRADE_PENDING as PENDING,
+  QUICK_ITEM_MOVE_TRADE_PENDING_BYTES,
+  QUICK_ITEM_MOVE_TRADE_PENDING_OFFSET,
 } from "../../shared/quick-item-move-contract.js";
 import type { KnownEnhancementBuild } from "./enhancement-build-model.js";
 import {
@@ -48,7 +52,9 @@ const TRADE_OFFSET = Object.freeze({ flags: 0, playerItems: 0x14, playerItemCoun
 // GWCA's Wasm TradeMgr permits add/remove only in this exact state. The
 // native GmTradeCart add path asserts !playerAdded || !m_isDisabled.
 const TRADE_EDITABLE_FLAGS = 1;
-const TRADE_MAX_ITEMS = 7;
+// A move or trade action the server has not answered becomes retryable after
+// Toolbox's three seconds.
+const UNANSWERED_MS = 3_000;
 const STORAGE_PANE = Object.freeze({ count: 15, material: 14 });
 const NUMBER_PREFERENCE_STORAGE_PANE = 20;
 const MATERIAL_SLOT_COUNT = 42;
@@ -62,12 +68,19 @@ const ITEM_MOUSE_ACTION = Object.freeze({
   state: 7,
   removeFromTrade: 9,
 });
+const clearTradePending = (globals: QuickItemMoveGlobals) => concat(
+  ...Array.from({ length: TRADE_MAX_ITEMS }, (_, index) =>
+    concat(globalGet(globals.scratch), i32Const(0), i32Store(
+      QUICK_ITEM_MOVE_TRADE_PENDING_OFFSET + index * QUICK_ITEM_MOVE_TRADE_PENDING_BYTES + PENDING.item,
+    ))),
+);
 const clearReservations = (globals: QuickItemMoveGlobals) => concat(
   globalGet(globals.scratch), op(0x04, 0x40),
     ...Array.from({ length: QUICK_ITEM_MOVE_RESERVATION_COUNT }, (_, index) =>
       concat(globalGet(globals.scratch), i32Const(0), i32Store(
         QUICK_ITEM_MOVE_RESERVATION_OFFSET + index * QUICK_ITEM_MOVE_RESERVATION_BYTES,
       ))),
+    clearTradePending(globals),
   op(0x0b),
 );
 
@@ -341,7 +354,7 @@ const itemKey = (item: number) => concat(
 );
 
 /** Reclaims acknowledged or timed-out moves before calculating source capacity.
- * Key release is not an acknowledgement. Timeouts follow Toolbox's three seconds. */
+ * Key release is not an acknowledgement. Timeouts follow UNANSWERED_MS. */
 export function quickItemMoveAvailableSource(c: Pick<QuickMoveContext, "globals" | "itemLookup" | "certificate">): Uint8Array {
   const p = { sourceId: 0, inventory: 1 };
   const v = { source: 2, remaining: 3, now: 4, index: 5, claim: 6,
@@ -358,7 +371,7 @@ export function quickItemMoveAvailableSource(c: Pick<QuickMoveContext, "globals"
       claimAddress(c.globals, v.index), localSet(v.claim),
       op(0x02, 0x40),
         localGet(v.claim), i32Load(CLAIM.source), op(0x45, 0x0d), uleb(0),
-        localGet(v.now), localGet(v.claim), i32Load(CLAIM.started), op(0x6b), i32Const(3_000), op(0x4f, 0x04, 0x40),
+        localGet(v.now), localGet(v.claim), i32Load(CLAIM.started), op(0x6b), i32Const(UNANSWERED_MS), op(0x4f, 0x04, 0x40),
           localGet(v.claim), i32Const(0), i32Store(CLAIM.source), op(0x0c), uleb(1),
         op(0x0b),
         localGet(v.claim), i32Load(CLAIM.source), call(c.itemLookup), localSet(v.priorSource),
@@ -636,11 +649,13 @@ export function quickItemMoveHandler(c: QuickHandlerConfig): Uint8Array {
   const globals = c.globals;
   return concat(
     // params item id, frame id; locals item, bag, contexts, game, trade, cart,
-    // dialog, rows, count, index, scratch, quantity, action, trade flags
-    uleb(1), uleb(14), op(0x7f),
+    // dialog, rows, count, index, scratch, quantity, action, trade flags, now,
+    // pending entry, entry index, pending adds, free entry, row index
+    uleb(1), uleb(20), op(0x7f),
     globalGet(globals.enabled), op(0x45), effectiveModifiers(globals), i32Const(1),
       op(0x71, 0x45, 0x72, 0x04, 0x40), ret(0), op(0x0b),
     globalGet(globals.scratch), op(0x45, 0x04, 0x40), ret(0), op(0x0b),
+    globalGet(globals.scratch), memoryBytes(), i32Const(QUICK_ITEM_MOVE_SCRATCH_BYTES), op(0x6b, 0x4b, 0x04, 0x40), ret(0), op(0x0b),
     localGet(0), call(c.itemLookup), localSet(2), requireMemory(2, ITEM_BYTES),
     localGet(2), i32Load(ITEM_OFFSET.bag), localSet(3), requireMemory(3, BAG_OFFSET.itemCount + 4),
     i32Const(c.layout.contextRoot), i32Load(), localSet(4), requireMemory(4, c.layout.gameContextSlot * 4 + 4),
@@ -650,6 +665,8 @@ export function quickItemMoveHandler(c: QuickHandlerConfig): Uint8Array {
       requireMemory(6, TRADE_OFFSET.playerItemCount + 4),
       localGet(6), i32Load(TRADE_OFFSET.flags), localSet(15),
     op(0x0b),
+    // Nothing waits for the server once the offer is closed or locked.
+    localGet(15), i32Const(TRADE_EDITABLE_FLAGS), op(0x47, 0x04, 0x40), clearTradePending(globals), op(0x0b),
     // Classify the source independently of permission to edit the offer.
     // A locked/unknown trade must never turn an inventory or cart click into
     // a storage deposit. Consume those shortcuts without native fallthrough.
@@ -712,13 +729,43 @@ export function quickItemMoveHandler(c: QuickHandlerConfig): Uint8Array {
         localGet(11), i32Const(1), op(0x6a), localSet(11), op(0x0c), uleb(0),
       op(0x0b, 0x0b),
       globalGet(globals.scratch), localSet(12),
+      // The offer list changes only when the server confirms. The native cart
+      // asserts on a second add of one item and on an eighth item, so each
+      // action sent is remembered until the list shows it or it times out.
+      call(c.certificate.timer.functionIndex), localSet(16),
+      op(0x02, 0x40, 0x03, 0x40),
+        localGet(18), i32Const(TRADE_MAX_ITEMS), op(0x4f, 0x0d), uleb(1),
+        localGet(12), i32Const(QUICK_ITEM_MOVE_TRADE_PENDING_OFFSET), op(0x6a),
+          localGet(18), i32Const(QUICK_ITEM_MOVE_TRADE_PENDING_BYTES), op(0x6c, 0x6a), localSet(17),
+        localGet(17), i32Load(PENDING.item), op(0x04, 0x40),
+          i32Const(0), localSet(21), op(0x02, 0x40, 0x03, 0x40),
+            localGet(21), localGet(10), op(0x4f, 0x0d), uleb(1),
+            localGet(9), localGet(21), i32Const(8), op(0x6c, 0x6a), i32Load(), localGet(17), i32Load(PENDING.item), op(0x46, 0x0d), uleb(1),
+            increment(21), op(0x0c), uleb(0),
+          op(0x0b, 0x0b),
+          // Confirmed: an added item is in the list, a removed one has left it.
+          localGet(21), localGet(10), op(0x49),
+          localGet(17), i32Load(PENDING.action), i32Const(CLICK_ACTION.addToTrade), op(0x46, 0x46),
+          localGet(16), localGet(17), i32Load(PENDING.started), op(0x6b), i32Const(UNANSWERED_MS), op(0x4f, 0x72, 0x04, 0x40),
+            localGet(17), i32Const(0), i32Store(PENDING.item),
+          op(0x0b),
+        op(0x0b),
+        localGet(17), i32Load(PENDING.item), op(0x04, 0x40),
+          localGet(17), i32Load(PENDING.item), localGet(0), op(0x46, 0x04, 0x40), ret(1), op(0x0b),
+          localGet(17), i32Load(PENDING.action), i32Const(CLICK_ACTION.addToTrade), op(0x46, 0x04, 0x40), increment(19), op(0x0b),
+        op(0x05),
+          localGet(20), op(0x45, 0x04, 0x40), localGet(17), localSet(20), op(0x0b),
+        op(0x0b),
+        increment(18), op(0x0c), uleb(0),
+      op(0x0b, 0x0b),
+      localGet(20), op(0x45, 0x04, 0x40), ret(1), op(0x0b),
       localGet(14), i32Const(CLICK_ACTION.removeFromTrade), op(0x46, 0x04, 0x40),
         localGet(11), localGet(10), op(0x4f, 0x04, 0x40), ret(1), op(0x0b),
         localGet(12), i32Const(0), i32Store(), localGet(12), i32Const(ITEM_MOUSE_ACTION.removeFromTrade), i32Store(4),
         localGet(12), i32Const(ITEM_MOUSE_ACTION.state), i32Store(8),
         localGet(12), localGet(0), i32Store(12), localGet(12), i32Const(0), i32Store(16),
       op(0x05),
-        localGet(11), localGet(10), op(0x49), localGet(10), i32Const(TRADE_MAX_ITEMS), op(0x4f, 0x72),
+        localGet(11), localGet(10), op(0x49), localGet(10), localGet(19), op(0x6a), i32Const(TRADE_MAX_ITEMS), op(0x4f, 0x72),
         localGet(2), i32Load(ITEM_OFFSET.interaction), i32Const(NOT_TRADABLE_INTERACTION), op(0x71, 0x72, 0x04, 0x40), ret(1), op(0x0b),
         localGet(12), i32Const(0), i32Store(), localGet(12), i32Const(ITEM_MOUSE_ACTION.addToTrade), i32Store(4),
         localGet(12), i32Const(ITEM_MOUSE_ACTION.state), i32Store(8),
@@ -727,6 +774,8 @@ export function quickItemMoveHandler(c: QuickHandlerConfig): Uint8Array {
         effectiveModifiers(globals), i32Const(2), op(0x71), op(0x04, 0x7f), i32Const(0), op(0x05),
           localGet(2), i32Load16u(ITEM_OFFSET.quantity), op(0x0b), localSet(13), localGet(12), localGet(13), i32Store(24),
       op(0x0b),
+      localGet(20), localGet(0), i32Store(PENDING.item), localGet(20), localGet(14), i32Store(PENDING.action),
+      localGet(20), localGet(16), i32Store(PENDING.started),
       localGet(7), i32Const(c.frameDispatchOffset), op(0x6a), i32Const(UI_MESSAGE.frameMouseAction),
         localGet(12), i32Const(0), call(c.frameDispatch), ret(1),
     op(0x0b),
