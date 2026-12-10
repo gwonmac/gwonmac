@@ -159,7 +159,7 @@ section but edits only the in-game ones; the others (↗) open the launcher.
    component under `app/ui/launcher/src/components/`, with
    `data-setting="<id>"`, using the copy from step 2. A feature setting draws
    itself on its Feature page by its type (switch, number, choice, position);
-   give it `choices`, `unit` or `dependsOn` in the declaration, and
+   give it `choices` or `unit` in the declaration, and
    `appearance` when several Features share it as a look setting. A value no type
    fits gets a control of its own in `components/feature-controls/`, listed in
    `FeatureSettings.vue`.

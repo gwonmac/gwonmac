@@ -52,8 +52,6 @@ export type SettingOptions = SettingScope & SettingMessages & Readonly<{
    * instead of its Feature's page, so a player finds it beside the other look settings.
    */
   appearance?: true;
-  /** A switch in the same manifest this option works under; a settings page dims the option while that switch is off. `defineFeature` checks the key. */
-  dependsOn?: string;
   /**
    * A Feature option still in development: shown only in builds at this stage or later
    * (app/shared/release.ts). Elsewhere no page draws it, search does not find it, and the
