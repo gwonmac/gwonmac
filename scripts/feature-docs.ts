@@ -1,6 +1,6 @@
 /**
  * Builds the website's Feature pages from each Feature's README.md, so a Feature has one
- * source of player docs (docs/feature-platform-plan.md, step 6.6). Each page takes its title,
+ * source of player docs. Each page takes its title,
  * description and icon from the manifest and its text from the README, with each
  * `<kbd>` key turned into the site's `:kbd[...]` component (its Markdown shows raw HTML as text).
  *

@@ -1,6 +1,6 @@
 /**
- * The typed building blocks that features use (docs/feature-platform-plan.md,
- * Phase 3). To read: `game.target`, `game.region`, `game.session`,
+ * The typed building blocks that features use (docs/feature-contract.md).
+ * To read: `game.target`, `game.region`, `game.session`,
  * `game.skillbar`, `game.effects`, `game.alcohol`, `game.progress` and `game.friends`;
  * `game.chat` reads whispers and sends one named chat command. To draw with the
  * game's own renderer: `ui.skillLabels` and `ui.skillKeys` on the skill slots,
