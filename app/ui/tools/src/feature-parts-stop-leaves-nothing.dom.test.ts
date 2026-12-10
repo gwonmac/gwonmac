@@ -159,9 +159,8 @@ const settle = async () => { for (let round = 0; round < 3; round += 1) await ne
 const tagOf = (node: Element) => `<${node.tagName.toLowerCase()}${node.id ? `#${node.id}` : ''}${node.classList[0] ? `.${node.classList[0]}` : ''}>`;
 
 /**
- * Leftovers found by this test and listed for Phase 5 instead of fixed here
- * (docs/feature-platform-plan.md, step 4.2). Each must still occur somewhere in this file, so the
- * list shrinks when one is fixed.
+ * Leftovers found by this test and listed instead of fixed here. Each must still occur
+ * somewhere in this file, so the list shrinks when one is fixed.
  */
 const KNOWN_LEFTOVERS: readonly Readonly<{ leftover: string; why: string }>[] = [
   { leftover: 'DOM node: <link> in <head>',

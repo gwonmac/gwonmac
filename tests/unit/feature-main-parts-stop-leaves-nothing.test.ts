@@ -87,7 +87,7 @@ test("every main part stops without leaving a timer or interval", async () => {
 });
 
 /**
- * Listed for Phase 5 instead of fixed here (docs/feature-platform-plan.md, step 4.2): the runtime
+ * Listed instead of fixed here: the runtime
  * registers every Tools channel once and never removes it. Today it lives as long as the app
  * (created at start, disposed at quit), so nothing can register twice; a part that stops on its
  * own (step 4.5) must take its channels with it. When that is fixed, this test fails: assert none.

@@ -114,6 +114,8 @@ const NO_MAIN_FROM_RENDERER =
   "app/renderer/** must not import from app/main/** or app/client/**. Cross the boundary through the preload bridge or app/shared/**.";
 const APP_SHARED_ONLY = "website/** may only reach into app/shared/**.";
 const TOOLS_UI_REACH = "app/ui/tools/** may only reach into app/shared/** and a Feature's views (app/features/<id>/ui/).";
+const TOOLS_UI_NO_BROWSER_STORAGE =
+  "Tools UI code keeps player data in settings or a Feature's own store, not in localStorage (docs/feature-contract.md).";
 const NO_NODE_FROM_FEATURE_UI =
   "app/features/*/ui/** builds into the Tools bundle: no app/main, app/client, app/preload, app/tools-cli, Electron or Node.js.";
 const NO_FEATURE_INTERNALS =
@@ -310,6 +312,22 @@ export default tseslint.config(
         { patterns: [{ regex: INTO_APP_FROM_TOOLS_UI, message: TOOLS_UI_REACH }] },
       ],
       "no-restricted-syntax": ["error", ...crossings(INTO_APP_FROM_TOOLS_UI, TOOLS_UI_REACH)],
+    },
+  },
+  {
+    // Player data goes through settings or a Feature's own store, where Copy settings and every
+    // game window see it. Browser storage stays with fixtures, the workbench and the one
+    // per-viewer filter choice.
+    files: ["app/ui/tools/src/**/*.{ts,vue}"],
+    ignores: [
+      "app/ui/tools/src/**/*.test.ts",
+      "app/ui/tools/src/*fixture*.ts",
+      "app/ui/tools/src/standalone.ts",
+      "app/ui/tools/src/catalogue-preferences.ts",
+    ],
+    rules: {
+      "no-restricted-globals": ["error", { name: "localStorage", message: TOOLS_UI_NO_BROWSER_STORAGE }],
+      "no-restricted-properties": ["error", { object: "window", property: "localStorage", message: TOOLS_UI_NO_BROWSER_STORAGE }],
     },
   },
   {
