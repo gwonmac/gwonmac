@@ -115,6 +115,17 @@ The Enhancement report is review evidence only. `candidate`, `ambiguous`, and
 `unavailable` cannot create runtime authority. CI never writes its findings
 into launch-authority tables.
 
+For a client whose generation file already holds a Tools record, `recertify`
+also asks the runtime verifier for every capability profile that record pins.
+`derivedOutputSha256` holds the output hash the verifier derives for each
+profile, and `bundleVerified` is `true` only when every one equals the pinned
+hash. The transform input is the build the verifier derives from the bytes,
+never the reviewed record, so the report names the module a launch would
+serve. After a transform change, run it on every retained client:
+`bundleFailure` names the first profile whose hash moved, and
+`derivedOutputSha256` holds the hashes to review and pin. The verifier runs
+once per profile, so allow several seconds per client.
+
 ## Manual template recovery
 
 Use this procedure only after an automated refusal.

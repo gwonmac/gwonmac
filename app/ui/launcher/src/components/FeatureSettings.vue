@@ -82,7 +82,6 @@ const props = withDefaults(defineProps<{
 const values = computed<Readonly<Record<string, unknown>>>(() => props.settings);
 const options = computed(() => settingOptions(props.feature, props.stage, props.settings, props.place));
 const shortcutRows = computed(() => props.place === "page" && "shortcuts" in props.feature ? props.feature.shortcuts : []);
-const dimmed = (option: FeatureOption) => option.dependsOn !== undefined && values.value[option.dependsOn] === false;
 const atFallback = (option: FeatureOption & { kind: "position" }) => JSON.stringify(values.value[option.key]) === JSON.stringify(option.fallback);
 
 /** Saves one option; a refused save (the host's status reports it) puts the control back with `undo`. */
@@ -105,11 +104,11 @@ function choose(option: FeatureOption & { kind: "choice" }, event: Event) {
         </div>
         <component :is="CONTROLS[option.key]!.component" v-else v-bind="CONTROLS[option.key]!.props?.(settings, save) ?? { settings, save }" />
       </template>
-      <div v-else class="row" :class="{ dimmed: dimmed(option) }" :data-setting="option.key">
+      <div v-else class="row" :data-setting="option.key">
         <span class="row-label"><span :id="`option-${option.key}`">{{ option.label }}<span v-if="option.stageLabel" class="chip accent stage-label">{{ option.stageLabel }}</span></span><small :id="`option-${option.key}-help`">{{ option.help }}</small></span>
-        <FeatureSwitch v-if="option.kind === 'switch'" :checked="values[option.key] === true" :label="option.label" :locked="dimmed(option)" :describedby="`option-${option.key}-help`" @change="set(option, $event)" />
+        <FeatureSwitch v-if="option.kind === 'switch'" :checked="values[option.key] === true" :label="option.label" :describedby="`option-${option.key}-help`" @change="set(option, $event)" />
         <RangeControl v-else-if="option.kind === 'range'" :label="option.label" :value="Number(values[option.key])" :min="option.min" :max="option.max" :unit="option.unit" @change="(value, undo) => set(option, value, undo)" />
-        <select v-else-if="option.kind === 'choice'" :aria-labelledby="`option-${option.key}`" :aria-describedby="`option-${option.key}-help`" :value="String(values[option.key])" :disabled="dimmed(option)" @change="choose(option, $event)">
+        <select v-else-if="option.kind === 'choice'" :aria-labelledby="`option-${option.key}`" :aria-describedby="`option-${option.key}-help`" :value="String(values[option.key])" @change="choose(option, $event)">
           <option v-for="choice in option.choices" :key="choice.value" :value="String(choice.value)">{{ choice.label }}</option>
         </select>
         <button v-else-if="option.kind === 'position'" class="secondary small" :aria-describedby="`option-${option.key}`" :disabled="atFallback(option)" @click="set(option, option.fallback)">Put back</button>
@@ -127,7 +126,6 @@ function choose(option: FeatureOption & { kind: "choice" }, event: Event) {
 .feature-settings { display: flex; flex-direction: column; }
 .feature-settings .settings-help { margin: 4px 0 0; color: var(--muted); font-size: var(--fs-sm); }
 .feature-settings .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--line); }
-.feature-settings .row.dimmed .row-label { opacity: .55; }
 .feature-settings .row-label { display: grid; gap: 3px; font-size: var(--fs-md); }
 .feature-settings .row-label small { color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; }
 .feature-settings .stage-label { margin-left: 8px; padding: 2px 8px; vertical-align: 1px; }

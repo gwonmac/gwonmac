@@ -95,6 +95,14 @@ mailbox. Execution rechecks the source, trade state, and cart. A changed route
 or cart cancels the click instead of selecting another destination. Selecting
 Change Offer permits new clicks; rejected clicks are never replayed.
 
+The game changes its offer list only when the server confirms an add or a
+removal, and the native cart asserts on a second add of one item and on an
+eighth item. The handler therefore remembers each trade action it sent, in the
+scratch region, until the list shows it. While an item waits it cannot move
+again, and waiting adds count toward the seven-item limit. An unanswered action
+becomes retryable after the same three seconds as a storage move, and a closed
+or locked offer forgets them all.
+
 The trade tests execute the generated slot wrapper, handler, and drain together.
 They distinguish storage and trade frames, check refusal without native
 fallthrough, and exercise offer/window changes between capture and execution.

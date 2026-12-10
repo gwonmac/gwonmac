@@ -4,10 +4,11 @@
  * know, plus the evidence behind it.
  *
  * It proposes; a human certifies. The output is a draft table entry plus the
- * structural findings that produced it, and every output hash is obtained by
- * actually running the transform rather than by prediction. Nothing here edits
- * the shipped tables — an entry becomes certified when a person reads the
- * evidence and commits it.
+ * structural findings that produced it. Every output hash comes from the
+ * runtime verifier, which derives its own build from the bytes and runs the
+ * transform on it, so the report names the module a launch would serve and
+ * cannot disagree with it. Nothing here edits the shipped tables — an entry
+ * becomes certified when a person reads the evidence and commits it.
  *
  * It recovers indices, not semantics. What the hooked functions mean still has
  * to be re-measured; `docs/recertify.md` owns that work.
@@ -24,7 +25,7 @@ import {
   inspectEnhancementCandidate,
   type EnhancementCandidateReport,
 } from "../client/certification/enhancement-candidate.js";
-import { transformEnhancementWasm } from "../client/certification/enhancement-transform.js";
+import { verifyLocalClientBytes } from "../client/certification/local-client-verifier.js";
 import {
   ENHANCEMENT_BUILDS,
   enhancementProfilesForBuild,
@@ -111,23 +112,21 @@ export function recertifyEnhancementBytes(
     };
   }
 
-  const report = inspectEnhancementCandidate(postTemplate.bytes);
-  const structuralEvidence = inspectEnhancementStructuralEvidence(
-    postTemplate.bytes,
-    messageAnchors,
-  );
-  return finishPostTemplateEnhancementReport(
-    officialSha256,
+  return inspectPostTemplateEnhancementBytes(
+    official,
     postTemplate.bytes,
     postTemplate.resolution,
-    report,
-    structuralEvidence,
+    messageAnchors,
   );
 }
 
-/** Build review evidence from the exact post-template bytes, never a grant. */
+/**
+ * Build review evidence from the exact post-template bytes, never a grant.
+ * For a client with a certified entry it also derives the output hash of
+ * every pinned profile; `bundleVerified` says they all equal the pinned ones.
+ */
 export function inspectPostTemplateEnhancementBytes(
-  officialSha256: string,
+  official: Uint8Array,
   postTemplate: Uint8Array,
   templateSaveResolution: TemplateSaveResolution,
   messageAnchors: PlayerChatMessageAnchors,
@@ -137,22 +136,6 @@ export function inspectPostTemplateEnhancementBytes(
     postTemplate,
     messageAnchors,
   );
-  return finishPostTemplateEnhancementReport(
-    officialSha256,
-    postTemplate,
-    templateSaveResolution,
-    report,
-    structuralEvidence,
-  );
-}
-
-function finishPostTemplateEnhancementReport(
-  officialSha256: string,
-  postTemplate: Uint8Array,
-  templateSaveResolution: TemplateSaveResolution,
-  report: EnhancementCandidateReport,
-  structuralEvidence: EnhancementStructuralEvidenceReport,
-): EnhancementRecertificationSuccess {
   const certified = findEnhancementBuild(report.sha256);
   let derivedOutputSha256: EnhancementOutputHashes | null = null;
   let bundleVerified = false;
@@ -163,12 +146,18 @@ function finishPostTemplateEnhancementReport(
       for (const profile of enhancementProfilesForBuild(certified)) {
         const capabilities = enhancementCapabilitiesForProfile(profile);
         if (!capabilities) throw new Error(`unknown capability profile ${profile}`);
-        const output = transformEnhancementWasm(
-          postTemplate,
-          certified,
-          capabilities,
-        );
-        derived[profile] = createHash("sha256").update(output).digest("hex");
+        // The verifier's own build, not the certified entry, is the transform
+        // input: a launch never transforms with a reviewed table fact.
+        const verified = verifyLocalClientBytes(official, capabilities);
+        const output = verified.enhancementBuild?.sha256 === certified.sha256
+          ? verified.enhancementBuild.outputSha256[profile]
+          : undefined;
+        if (output === undefined) {
+          throw new Error(
+            `the runtime verifier does not derive ${profile} (${verified.status})`,
+          );
+        }
+        derived[profile] = output;
       }
       derivedOutputSha256 = Object.freeze(derived);
       for (const profile of enhancementProfilesForBuild(certified)) {
@@ -188,7 +177,7 @@ function finishPostTemplateEnhancementReport(
     }
   }
   return {
-    officialSha256,
+    officialSha256: createHash("sha256").update(official).digest("hex"),
     templateSaveApplied: true,
     templateSaveResolution,
     candidateInspected: true,
