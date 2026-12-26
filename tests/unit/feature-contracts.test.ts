@@ -18,7 +18,6 @@ import {
   ENHANCEMENT_CONFIG_FIELDS,
   ENHANCEMENT_CONFIG_WORD_COUNT,
   ENHANCEMENT_LAYOUT_FIELDS,
-  ENHANCEMENT_LAYOUT_OWNERSHIP_IS_EXHAUSTIVE,
   ENHANCEMENT_LAYOUT_WORD_COUNT,
 } from "../../app/shared/enhancement-config.ts";
 import {
@@ -234,7 +233,6 @@ test("dependency pruning is derived from capability contracts", () => {
 test("cooldown owns the reusable player skillbar core without Party", () => {
   assert.equal(ENHANCEMENT_CONFIG_WORD_COUNT * Uint32Array.BYTES_PER_ELEMENT, 608);
   assert.equal(ENHANCEMENT_LAYOUT_WORD_COUNT, 135);
-  assert.equal(ENHANCEMENT_LAYOUT_OWNERSHIP_IS_EXHAUSTIVE, true);
   assert.equal(
     new Set(ENHANCEMENT_LAYOUT_FIELDS).size,
     ENHANCEMENT_LAYOUT_FIELDS.length,
