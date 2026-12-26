@@ -30,6 +30,7 @@ import { createAlcoholObservationInstallation, readCompanionAlcohol } from "./co
 import { createCompanionProgressReader, createProgressObservationInstallation } from "./companion-progress-snapshot.js";
 import { companionFriendsSignature, readCompanionFriends } from "./companion-friend-snapshot.js";
 import { createCompanionPolicySource } from "./companion-policy-source.js";
+import type { createCompanionRegionInstallation } from "./companion-region-installation.js";
 import { createCompanionSequenceFeed } from "./companion-sequence-feed.js";
 import type { CompanionSkillSlotState } from "./companion-skill-snapshot.js";
 import type { CompanionSnapshot } from "./companion-snapshot.js";
@@ -286,39 +287,64 @@ function createChat(capabilities: EnhancementCapabilities) {
   });
 }
 
-// ---- alcohol and effects ---------------------------------------------------
+// ---- one polled region ----------------------------------------------------
 
-function createAlcohol(capabilities: EnhancementCapabilities) {
-  const installation = createAlcoholObservationInstallation(capabilities.alcoholObservation);
+/**
+ * The substrate of one region the kernel writes and the frame loop polls:
+ * memory, feature bit, feed and demand. A new observed region is one call here
+ * and one installation (`createCompanionRegionInstallation`).
+ */
+function regionSubstrate<State extends { readonly status: string; readonly sequence?: number }>({
+  installation, kernelRegion, bit, reader,
+}: {
+  installation: ReturnType<typeof createCompanionRegionInstallation<State>>;
+  kernelRegion: "alcohol" | "progress";
+  bit: number;
+  /** Creates the decoder when the region activates; it may keep a cache. */
+  reader: () => (buffer: ArrayBuffer, pointer: number) => State;
+}) {
   const demand: Demand[] = [];
-  const observed = () => any(demand);
+  const observed = () => installation.available && any(demand);
+  const refresh = () => installation.setActive(observed());
   const prepared = {
-    featureFlags: capabilities.alcoholObservation ? COMPANION_FEATURE_BITS.alcoholObservation : 0,
+    featureFlags: installation.available ? bit : 0,
     allocate: (malloc) => installation.allocate(malloc),
     allocated: () => installation.allocated,
-    ownedRegions: () => installation.region == null ? [] : [installation.region],
-    kernelRegions: () => ({
-      ...(installation.region === null
-        ? {} : { alcohol: { pointer: installation.pointer, bytes: installation.bytes } }),
-    }),
+    ownedRegions: () => installation.region === null ? [] : [installation.region],
+    kernelRegions: () => installation.region === null
+      ? {} : { [kernelRegion]: { pointer: installation.pointer, bytes: installation.bytes } },
     rollback: [(free) => installation.release(free)],
-    activate: ({ memory }) => ({
-      feedPollers: [{
-        poll: () => { if (installation.active) installation.sink?.update(readCompanionAlcohol(memory.buffer, installation.pointer)); },
-        enabled: () => installation.active,
-      }],
-      syncFeeds: () => installation.setActive(observed()),
-      activeFeatures: () => observed() ? COMPANION_FEATURE_BITS.alcoholObservation : 0,
-      releaseObserverMemory: [(free) => { installation.release(free); installation.dispose(); }],
-    }),
+    activate({ memory }) {
+      const read = reader();
+      return {
+        feedPollers: [{
+          poll: () => { if (installation.active) installation.sink?.update(read(memory.buffer, installation.pointer)); },
+          enabled: () => installation.active,
+        }],
+        syncFeeds: refresh,
+        activeFeatures: () => observed() ? bit : 0,
+        releaseObserverMemory: [(free) => { installation.release(free); installation.dispose(); }],
+      };
+    },
   } satisfies PreparedToolsPart;
   return Object.freeze({
     prepared,
     installation,
-    /** The alcohol region is read while any of these holds. */
+    /** The region is read while any of these holds. */
     observeWhen(next: Demand) { demand.push(next); },
     /** Applies a demand change now, before the next settings or region change. */
-    refresh() { installation.setActive(observed()); },
+    refresh,
+  });
+}
+
+// ---- alcohol and effects ---------------------------------------------------
+
+function createAlcohol(capabilities: EnhancementCapabilities) {
+  return regionSubstrate({
+    installation: createAlcoholObservationInstallation(capabilities.alcoholObservation),
+    kernelRegion: "alcohol",
+    bit: COMPANION_FEATURE_BITS.alcoholObservation,
+    reader: () => readCompanionAlcohol,
   });
 }
 
@@ -408,39 +434,11 @@ function createEffects(capabilities: EnhancementCapabilities, program: Enhanceme
 // ---- progress: the progress region and feed --------------------------------
 
 function createProgress(capabilities: EnhancementCapabilities) {
-  const installation = createProgressObservationInstallation(capabilities.progressObservation);
-  const demand: Demand[] = [];
-  const observed = () => capabilities.progressObservation && any(demand);
-  const prepared = {
-    featureFlags: capabilities.progressObservation ? COMPANION_FEATURE_BITS.progressObservation : 0,
-    allocate: (malloc) => installation.allocate(malloc),
-    allocated: () => installation.allocated,
-    ownedRegions: () => installation.region == null ? [] : [installation.region],
-    kernelRegions: () => ({
-      ...(installation.region === null
-        ? {} : { progress: { pointer: installation.pointer, bytes: installation.bytes } }),
-    }),
-    rollback: [(free) => installation.release(free)],
-    activate({ memory }) {
-      const read = createCompanionProgressReader();
-      return {
-        feedPollers: [{
-          poll: () => { if (installation.active) installation.sink?.update(read(memory.buffer, installation.pointer)); },
-          enabled: () => installation.active,
-        }],
-        syncFeeds: () => installation.setActive(observed()),
-        activeFeatures: () => observed() ? COMPANION_FEATURE_BITS.progressObservation : 0,
-        releaseObserverMemory: [(free) => { installation.release(free); installation.dispose(); }],
-      };
-    },
-  } satisfies PreparedToolsPart;
-  return Object.freeze({
-    prepared,
-    installation,
-    /** The progress region is read while any of these holds. */
-    observeWhen(next: Demand) { demand.push(next); },
-    /** Applies a demand change now, before the next settings or region change. */
-    refresh() { installation.setActive(observed()); },
+  return regionSubstrate({
+    installation: createProgressObservationInstallation(capabilities.progressObservation),
+    kernelRegion: "progress",
+    bit: COMPANION_FEATURE_BITS.progressObservation,
+    reader: createCompanionProgressReader,
   });
 }
 
