@@ -10,7 +10,7 @@ import { readFrontMatter } from "@shared/website-content";
 import { guideLink } from "./guide";
 
 const posts = import.meta.glob<string>("../../../../website/content/posts/*.md", { query: "?raw", import: "default", eager: true });
-const images = import.meta.glob<string>("../../../../website/public/blog/**/*.{webp,png,jpg,gif}", { query: "?url", import: "default", eager: true });
+const images = import.meta.glob<string>("../../../../website/public/blog/**/*.{webp,png,jpg,jpeg,gif}", { query: "?url", import: "default", eager: true });
 
 export const releaseStoryId = (version: string) => `gwonmac-${version.replaceAll(".", "-")}`;
 
@@ -28,6 +28,6 @@ export function releaseNotesFor(version: string): LauncherNewsStory | null {
     publishedAt: `${fields.date}T12:00:00Z`,
     featured: false,
     action: "article",
-    body: parseMarkdown(body, { link: (href) => guideLink(href), image: (src) => images[`../../website/public${src}`] ?? null }, 200),
+    body: parseMarkdown(body, { link: (href) => guideLink(href), image: (src) => images[`../../../../website/public${src}`] ?? null }, 200),
   };
 }
