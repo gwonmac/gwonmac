@@ -205,7 +205,8 @@ need to review, or a real change?
    [Recover a relocation rebuild](recertify.md#recover-a-relocation-rebuild):
    run `pnpm certification review`, read every drafted pair (call indices and
    addresses may move; constants and control flow need a person), apply the
-   approved draft, and run the patch-day replay. The packet holds ArenaNet
+   approved draft, write the record with `pnpm certification record`, and run
+   the patch-day replay. The packet holds ArenaNet
    code and stays in the private store.
 5. **Decide the release.**
    - Only facts changed (generation file, `reviewed-facts.ts` entry, detector

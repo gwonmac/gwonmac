@@ -32,12 +32,19 @@ import { writeAtomic } from "../main/core/atomic-file.js";
 import {
   enhancementOutputSha256,
   findEnhancementBuild,
+  supportedEnhancementCapabilities,
 } from "../client/certification/enhancement-builds.js";
 import { transformEnhancementWasm } from "../client/certification/enhancement-transform.js";
 import {
   ENHANCEMENT_CAPABILITY_PRESETS,
   ENHANCEMENT_TRANSFORM_ABI,
+  RELEASE_ENHANCEMENT_CAPABILITIES,
+  enhancementCapabilitiesForProfile,
+  intersectEnhancementCapabilities,
+  type EnhancementCapabilities,
+  type EnhancementCapabilityProfile,
 } from "../shared/enhancement-contracts.js";
+import { verifyLocalClientBytes } from "../client/certification/local-client-verifier.js";
 import {
   currentMessageAnchors,
   recertifyEnhancementBytes,
@@ -69,6 +76,7 @@ import { enhancementProofContext } from "../client/certification/wasm-evidence.j
 import { inspectWasmBytes } from "./wasm-inspection.js";
 import { formatReviewPacket, reviewClient, type ReviewPacket } from "./fact-review.js";
 import { reviewDraftWrites, type SourceWrite } from "./generation-file.js";
+import { recordProfiles, recordWrites } from "./generation-record.js";
 import { REVIEWED_GENERATIONS } from "../client/certification/reviewed-facts.js";
 
 const USAGE =
@@ -81,6 +89,7 @@ const USAGE =
   + "  watch-report GENERATION.json         render the client-watch issue table\n"
   + "  reviewed-identities [PATH/Gw.jspi.wasm]\n"
   + "                                       print a reviewed client's identity table and memory-code digest\n"
+  + "  record BUNDLE_DIR [--check]          write a client's derived record and output hashes into its generation file\n"
   + "  template [PATH/Gw.jspi.wasm] [--emit-ts] [--write] [--expect-certified]\n"
   + "                                       re-derive the template-save build entry\n"
   + "  transform INPUT.wasm OUTPUT.wasm     write the derived Enhancement module\n"
@@ -370,11 +379,48 @@ async function cartography(argv: readonly string[]): Promise<void> {
 }
 
 /**
- * Prints the identity table for a reviewed client's `reviewed-client-<id>.ts`:
- * every reviewed literal that matched one of its bodies exactly in the runtime,
- * double-click, Cartography and Template-saving proofs, with that body's relocation identity.
- * Review the client first; the table only lets its exact facts survive a relink.
+ * The identity table of a client's `reviewed-client-<id>.ts`: every reviewed
+ * literal that matched one of its bodies exactly in the runtime, double-click,
+ * Cartography and Template-saving proofs, with that body's relocation
+ * identity unless a generation lists it already, and the memory-code digest. The table only lets a
+ * client's exact facts survive a relink.
  */
+function clientIdentities(
+  official: Uint8Array,
+  supported: EnhancementCapabilities = RELEASE_ENHANCEMENT_CAPABILITIES.tools,
+): Readonly<{
+  memoryCodeSha256: string | null;
+  identities: Readonly<Record<string, readonly string[]>>;
+}> {
+  const table = new Map<string, Set<string>>();
+  withIdentityRecorder((literal, identity) => {
+    table.set(literal, (table.get(literal) ?? new Set()).add(identity));
+  }, () => {
+    const { core, tools } = RELEASE_ENHANCEMENT_CAPABILITIES;
+    const { officialSha256, predecessors } = runtimePredecessors(official, undefined, {
+      core: intersectEnhancementCapabilities(core, supported),
+      tools: intersectEnhancementCapabilities(tools, supported),
+    });
+    doubleClickReport(officialSha256, predecessors);
+    cartographyReport(officialSha256, predecessors);
+    preparePostTemplateSaveModule(official);
+  });
+  const listed = new Set(REVIEWED_GENERATIONS.flatMap((generation) =>
+    Object.entries(generation.identities).flatMap(([literal, identities]) =>
+      identities.map((identity) => `${literal} ${identity}`))));
+  const entries = [...table].sort(([left], [right]) => left.localeCompare(right))
+    .map(([literal, identities]) =>
+      [literal, [...identities].filter((identity) => !listed.has(`${literal} ${identity}`)).sort()] as const)
+    .filter(([, identities]) => identities.length > 0);
+  const templateOutput = preparePostTemplateSaveModule(official)?.bytes;
+  const context = templateOutput ? enhancementProofContext(templateOutput) : null;
+  return {
+    memoryCodeSha256: context ? memoryCodeSha256(context.moduleView()) : null,
+    identities: Object.fromEntries(entries),
+  };
+}
+
+/** Prints `clientIdentities`. Review the client first. */
 async function reviewedIdentities(argv: readonly string[]): Promise<void> {
   const [filename, ...extra] = positionalArguments(argv);
   if (extra.length > 0) {
@@ -383,23 +429,74 @@ async function reviewedIdentities(argv: readonly string[]): Promise<void> {
     return;
   }
   const official = new Uint8Array(await readFile(filename ?? installedClientArtifact()));
-  const table = new Map<string, Set<string>>();
-  withIdentityRecorder((literal, identity) => {
-    table.set(literal, (table.get(literal) ?? new Set()).add(identity));
-  }, () => {
-    const { officialSha256, predecessors } = runtimePredecessors(official);
-    doubleClickReport(officialSha256, predecessors);
-    cartographyReport(officialSha256, predecessors);
-    preparePostTemplateSaveModule(official);
-  });
-  const entries = [...table].sort(([left], [right]) => left.localeCompare(right))
-    .map(([literal, identities]) => [literal, [...identities].sort()] as const);
-  const templateOutput = preparePostTemplateSaveModule(official)?.bytes;
-  const context = templateOutput ? enhancementProofContext(templateOutput) : null;
-  process.stdout.write(`${JSON.stringify({
-    memoryCodeSha256: context ? memoryCodeSha256(context.moduleView()) : null,
-    identities: Object.fromEntries(entries),
-  }, null, 2)}\n`);
+  process.stdout.write(`${JSON.stringify(clientIdentities(official), null, 2)}\n`);
+}
+
+/**
+ * Writes what the verifier derives from an evidence bundle's client into its
+ * generation file (`generation-record.ts` owns what may change). `--check`
+ * writes nothing and exits 1 when the file is not up to date.
+ */
+async function record(argv: readonly string[]): Promise<void> {
+  const [bundle, ...extra] = positionalArguments(argv);
+  if (!bundle || extra.length > 0) {
+    process.stderr.write(USAGE);
+    process.exitCode = 2;
+    return;
+  }
+  const refuse = (reason: string) => {
+    process.stderr.write(`certification record: ${reason}\n`);
+    process.exitCode = 1;
+  };
+  const official = await bundleClient(bundle);
+  const { enhancementBuild: build, featureVerdicts } = verifyLocalClientBytes(official);
+  if (!build) return refuse("the runtime verifier derives no Enhancement build from this client");
+  const known = REVIEWED_GENERATIONS.find((generation) =>
+    generation.builds.some(({ sha256 }) => sha256 === build.sha256));
+  const pinned = known?.builds.find(({ sha256 }) => sha256 === build.sha256);
+  const outputs: Partial<Record<EnhancementCapabilityProfile, string>> = {};
+  const profiles = recordProfiles(pinned ?? { ...build, outputSha256: {} }, REVIEWED_GENERATIONS);
+  for (const profile of profiles) {
+    const derived = verifyLocalClientBytes(official, enhancementCapabilitiesForProfile(profile)!)
+      .enhancementBuild?.outputSha256[profile];
+    if (derived === undefined) return refuse(`the runtime verifier does not derive ${profile}`);
+    outputs[profile] = derived;
+  }
+  const refused = Object.entries(featureVerdicts ?? {}).flatMap(([feature, { status }]) =>
+    status === "proved" ? [] : [feature]);
+  if (refused.length > 0) {
+    process.stderr.write(`certification record: this client does not prove ${refused.join(", ")}\n`);
+  }
+  // A known client keeps its reviewed facts; only its outputs are written.
+  const own = known ? null : clientIdentities(official, supportedEnhancementCapabilities(build));
+  if (own?.memoryCodeSha256 === null) return refuse("this client has no memory-code digest");
+  const read = (file: string) => {
+    try {
+      return readFileSync(file, "utf8");
+    } catch {
+      return null;
+    }
+  };
+  let writes: SourceWrite[];
+  try {
+    writes = recordWrites(path.basename(path.resolve(bundle)), {
+      build,
+      outputSha256: Object.freeze(outputs),
+      memoryCodeSha256: own?.memoryCodeSha256 ?? "",
+      identities: own?.identities ?? {},
+    }, REVIEWED_GENERATIONS, read).filter((write) => read(write.file) !== write.source);
+  } catch (error) {
+    return refuse(error instanceof Error ? error.message : String(error));
+  }
+  const files = writes.map((write) => path.relative(process.cwd(), write.file)).join(" and ");
+  if (writes.length === 0) {
+    process.stderr.write("certification record: up to date\n");
+  } else if (argv.includes("--check")) {
+    refuse(`${files} is not up to date`);
+  } else {
+    for (const write of writes) await writeAtomic(write.file, write.source);
+    process.stderr.write(`certification record: wrote ${files}; review the diff, then run the replay\n`);
+  }
 }
 
 /** The official client inside an evidence bundle, in either retained layout. */
@@ -504,6 +601,7 @@ const COMMANDS = Object.freeze({
   qualify,
   "watch-report": watchReport,
   "reviewed-identities": reviewedIdentities,
+  record,
   template,
   transform,
   "double-click": doubleClick,

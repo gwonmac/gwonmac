@@ -133,9 +133,6 @@ export function deriveNativeHudRendering(evidence: NonNullable<ReturnType<typeof
     module.exports.some(entry => entry.kind === 0 && entry.name === name))
     ? Object.freeze({ functionBodies: bindings.functionBodies }) : null;
 }
-export function provesNativeHudRendering(evidence: NonNullable<ReturnType<typeof wasmEvidence>>): boolean {
-  return deriveNativeHudRendering(evidence) !== null;
-}
 
 const add = (a: Uint8Array, b: number) => concat(a, i32Const(b), op(0x6a));
 const stack = (n: number, bytes: number) => concat(globalGet(0), i32Const(bytes), op(0x6b), localSet(n), localGet(n), globalSet(0));

@@ -20,7 +20,7 @@
  */
 import { refusedOrRethrow } from "./stage-refusal.js";
 import { deriveAlcoholObservation } from "./enhancement-alcohol-proof.js";
-import { deriveNativeHudRendering, provesNativeHudRendering } from "./native-hud-transform.js";
+import { deriveNativeHudRendering } from "./native-hud-transform.js";
 import { deriveWhisperChat } from "./enhancement-whisper-proof.js";
 import { deriveResignAction } from "./enhancement-resign-proof.js";
 import { deriveChatPrint } from "./enhancement-chat-filter-proof.js";
@@ -33,9 +33,11 @@ import {
   ENHANCEMENT_CAPABILITY_FIELDS,
   ENHANCEMENT_CAPABILITY_PRESETS,
   intersectEnhancementCapabilities,
+  NO_ENHANCEMENT_CAPABILITIES,
   type EnhancementCapabilities,
 } from "../../shared/enhancement-contracts.js";
 import {
+  provedEnhancementCapabilities,
   supportedEnhancementCapabilities,
   type KnownEnhancementBuild,
 } from "./enhancement-builds.js";
@@ -45,7 +47,11 @@ import {
   withReviewedFacts,
   type ClientGeneration,
 } from "./reviewed-facts.js";
-import { withdrawRefusedFeatures } from "./enhancement-feature-acceptance.js";
+import {
+  withdrawRefusedFeatures,
+  withOnlyNeededFacts,
+  type EnhancementFact,
+} from "./enhancement-feature-acceptance.js";
 import {
   inspectEnhancementStructuralEvidence,
   inspectTargetRoleCandidates,
@@ -87,7 +93,6 @@ import { SEMANTIC_VERIFIER_ABI } from "./semantic-proof.js";
 import {
   deriveLocalSkillbarProofs,
   diagnoseLocalSkillbarFailures,
-  localSkillbarBuildFragment,
   type LocalSkillbarProofs,
 } from "./local-client-skillbar-verifier.js";
 import { derivePreGameControls } from "./enhancement-pre-game-proof.js";
@@ -164,64 +169,20 @@ function failuresForRequested(
     | "module.binary-shape"
     | "enhancement.transform",
 ): LocalFeatureFailures {
+  return Object.freeze(Object.fromEntries(ENHANCEMENT_CAPABILITY_FIELDS
+    .filter((feature) => requested[feature])
+    .map((feature) => [feature, changedFeature(feature, invariant)])));
+}
+
+type LocatedFacts = {
+  readonly [Fact in EnhancementFact]-?: KnownEnhancementBuild[Fact] | null;
+};
+
+/** `core` with every fact that was located. */
+function withLocatedFacts(core: KnownEnhancementBuild, facts: LocatedFacts): KnownEnhancementBuild {
   return Object.freeze({
-    ...(requested.nativeCursor
-      ? { nativeCursor: changedFeature("nativeCursor", invariant) }
-      : {}),
-    ...(requested.playRegionObservation
-      ? {
-          playRegionObservation: changedFeature(
-            "playRegionObservation",
-            invariant,
-          ),
-        }
-      : {}),
-    ...(requested.targetObservation
-      ? { targetObservation: changedFeature("targetObservation", invariant) }
-      : {}),
-    ...(requested.partyObservation
-      ? { partyObservation: changedFeature("partyObservation", invariant) }
-      : {}),
-    ...(requested.teamApply
-      ? { teamApply: changedFeature("teamApply", invariant) }
-      : {}),
-    ...(requested.travelAction
-      ? { travelAction: changedFeature("travelAction", invariant) }
-      : {}),
-    ...(requested.xunlaiAction
-      ? { xunlaiAction: changedFeature("xunlaiAction", invariant) }
-      : {}),
-    ...(requested.chatAliases
-      ? { chatAliases: changedFeature("chatAliases", invariant) }
-      : {}),
-    ...(requested.chatFiltering
-      ? { chatFiltering: changedFeature("chatFiltering", invariant) }
-      : {}),
-    ...(requested.skillSlotGeometry
-      ? { skillSlotGeometry: changedFeature("skillSlotGeometry", invariant) }
-      : {}),
-    ...(requested.skillCooldownObservation
-      ? {
-          skillCooldownObservation: changedFeature(
-            "skillCooldownObservation",
-            invariant,
-          ),
-        }
-      : {}),
-    ...(requested.preGameControls
-      ? { preGameControls: changedFeature("preGameControls", invariant) }
-      : {}),
-    ...(requested.characterSwitchAction
-      ? { characterSwitchAction: changedFeature("characterSwitchAction", invariant) }
-      : {}),
-    ...(requested.playerEffectObservation
-      ? { playerEffectObservation: changedFeature("playerEffectObservation", invariant) }
-      : {}),
-    ...(requested.nativeHudRendering
-      ? { nativeHudRendering: changedFeature("nativeHudRendering", invariant) } : {}),
-    ...(requested.effectIconGeometry
-      ? { effectIconGeometry: changedFeature("effectIconGeometry", invariant) }
-      : {}),
+    ...core,
+    ...Object.fromEntries(Object.entries(facts).filter(([, value]) => value != null)),
   });
 }
 
@@ -640,13 +601,7 @@ function deriveEnhancementBuild(
   const locatedTarget = requestedCapabilities.targetObservation
     ? locateAutomaticTarget(templateOutput, reviewedBuilds(), context)
     : null;
-  const includePlayRegion = requestedCapabilities.playRegionObservation
-    && locatedPlayRegion !== null;
-  const skillbar = deriveLocalSkillbarProofs(
-    requestedCapabilities,
-    context,
-    includePlayRegion,
-  );
+  const skillbar = deriveLocalSkillbarProofs(requestedCapabilities, context);
   const preGameControls = requestedCapabilities.preGameControls
       && locatedPlayRegion !== null
     ? derivePreGameControls(
@@ -663,8 +618,6 @@ function deriveEnhancementBuild(
         deriveSkillSlotGeometry(context),
       )
     : null;
-  const includePreGame = requestedCapabilities.preGameControls
-    && preGameControls !== null;
   const wantsLocal = requestedCapabilities.whisperChat || requestedCapabilities.resignAction || requestedCapabilities.chatPrint || requestedCapabilities.partyObservation
     || requestedCapabilities.teamApply
     || requestedCapabilities.travelAction
@@ -684,56 +637,11 @@ function deriveEnhancementBuild(
         skillbar.playerSkillbar,
       )
     : null;
-  const cursor = locatedCursor?.baseline.cursorEvent;
-  const includeCursor = locatedCursor !== null && cursor !== undefined;
-  const includeTarget = locatedTarget !== null;
-  const includeParty = requestedCapabilities.partyObservation
-    && locatedLocal?.observationLayout != null
-    && locatedLocal.uiDispatcher != null
-    && locatedLocal.partyObservation != null;
-  const includeTeam = requestedCapabilities.teamApply
-    && includeParty
-    && locatedLocal?.gameThread != null
-    && locatedLocal.teamApply != null;
-  const includeTravel = requestedCapabilities.travelAction
-    && locatedLocal?.observationLayout != null
-    && locatedLocal.uiDispatcher != null
-    && locatedLocal.gameThread != null
-    && locatedLocal.travelAction != null;
-  const includeXunlai = requestedCapabilities.xunlaiAction
-    && locatedLocal?.observationLayout != null
-    && locatedLocal.uiDispatcher != null
-    && locatedLocal.gameThread != null
-    && locatedLocal.xunlaiAction?.accessProof != null;
-  const includeAliases = requestedCapabilities.chatAliases
-    && locatedLocal?.uiDispatcher != null
-    && locatedLocal.chatAliases != null;
-  const includeChatFiltering = requestedCapabilities.chatFiltering
-    && locatedLocal?.observationLayout != null
-    && locatedLocal.uiDispatcher != null
-    && locatedLocal.chatFiltering != null;
-  const includeCharacterSwitch = requestedCapabilities.characterSwitchAction
-    && includePreGame
-    && locatedLocal?.uiDispatcher != null
-    && locatedLocal.gameThread != null;
-  const includeQuickItemMove = requestedCapabilities.quickItemMove
-    && includePreGame
-    && locatedLocal?.uiDispatcher != null
-    && locatedLocal.quickItemMove != null;
-  const includePlayerEffects = requestedCapabilities.playerEffectObservation
-    && includePlayRegion
-    && playerEffects !== null
-    && locatedLocal?.observationLayout != null
-    && locatedLocal.uiDispatcher != null;
   const whisperChat = requestedCapabilities.whisperChat
     ? deriveWhisperChat(context.moduleView()) : null;
-  const includeWhispers = whisperChat !== null && includePlayRegion && includeChatFiltering
-    && locatedLocal?.gameThread != null;
-  // A missing or ambiguous validator withdraws only chatPrint. The local
-  // location keeps its oldest matching record, which can predate chatPrint, so
-  // every reviewed chatPrint record must agree on one validator.
-  const chatPrintCandidates = requestedCapabilities.chatPrint && includeChatFiltering
-      && locatedLocal?.gameThread != null && locatedLocal.chatFiltering != null
+  // The local location keeps its oldest matching record, which can predate
+  // chatPrint, so every reviewed chatPrint record must agree on one validator.
+  const chatPrintCandidates = requestedCapabilities.chatPrint && locatedLocal?.chatFiltering != null
     ? reviewedBuilds().filter((baseline) => baseline.chatPrint).flatMap((baseline) =>
       isolatedProof(() => deriveChatPrint(
         context.moduleView(), baseline, locatedLocal.chatFiltering!,
@@ -743,32 +651,86 @@ function deriveEnhancementBuild(
     isDeepStrictEqual(candidate, chatPrintCandidates[0]))
     ? chatPrintCandidates[0]!
     : null;
-  const includeChatPrint = chatPrint != null && includePlayRegion;
-  // Display-only: a moved or changed accessor withdraws only progressObservation.
   const progressObservation = requestedCapabilities.progressObservation
     ? deriveProgressObservation(context.moduleView(), reviewedBuilds()) : null;
-  // WorldContext comes from the observation layout another feature located.
-  const includeProgress = progressObservation !== null && includePlayRegion
-    && (includeTarget || includeParty || includeTravel || includeXunlai || includeChatFiltering
-      || includePlayerEffects || skillbar.includeCooldown);
   const resignAction = requestedCapabilities.resignAction
     ? deriveResignAction(context.moduleView()) : null;
-  const includeResign = resignAction !== null && includePlayRegion
-    && locatedLocal?.gameThread != null;
-  const includeEffectIcons = requestedCapabilities.effectIconGeometry
-    && includePlayRegion
-    && includePlayerEffects
-    && effectIcons !== null;
-  const alcoholObservation = requestedCapabilities.alcoholObservation && includeEffectIcons
-    ? deriveAlcoholObservation(context.moduleView(), locatedLocal!.uiDispatcher!.functionIndex) : null;
-  const includeAlcohol = alcoholObservation !== null;
-  const includeNativeHud = requestedCapabilities.nativeHudRendering
-    && (skillbar.includeGeometry || includeEffectIcons)
-    && provesNativeHudRendering(context);
-  const playerEffectCounts = includePlayerEffects || playerEffects !== null
+  const alcoholObservation = requestedCapabilities.alcoholObservation
+      && effectIcons !== null && locatedLocal?.uiDispatcher != null
+    ? deriveAlcoholObservation(context.moduleView(), locatedLocal.uiDispatcher.functionIndex) : null;
+  const nativeHudRendering = requestedCapabilities.nativeHudRendering
+      && (skillbar.geometry !== null || effectIcons !== null)
+    ? deriveNativeHudRendering(context) : null;
+
+  // Compose every located fact. `supportedEnhancementCapabilities` alone then
+  // decides which features they carry, and facts no feature needs are dropped.
+  const cursor = locatedCursor?.baseline.cursorEvent;
+  const source = (cursor ? locatedCursor : null)
+    ?? locatedPlayRegion ?? locatedTarget ?? locatedLocal;
+  const observationLayout = locatedTarget?.observationLayout
+    ?? locatedLocal?.observationLayout
+    ?? skillbar.cooldownObservationLayout;
+  const composed: KnownEnhancementBuild | null = source === null
+      || !report.table || report.table.max === null
+    ? null
+    : withLocatedFacts({
+        sha256: report.sha256,
+        outputSha256: Object.freeze({}),
+        programId: source.baseline.programId,
+        buildId: Number.parseInt(sha256(official).slice(0, 8), 16) || 1,
+        hookFunction: source.hookFunction,
+        hookParams: Object.freeze(["i32"] as const),
+        hookResults: Object.freeze([] as const),
+        hookBodySha256: source.hookBodySha256,
+        tableSlot: report.table.min,
+      }, {
+        cursorEvent: locatedCursor && cursor ? Object.freeze({
+          functionIndex: locatedCursor.cursorFunction,
+          params: cursor.params,
+          results: cursor.results,
+          tableSlot: locatedCursor.cursorTableSlot,
+          producerFunctions: locatedCursor.producerFunctions,
+          producerParams: cursor.producerParams,
+          producerResults: cursor.producerResults,
+          bodySha256: cursor.bodySha256,
+          producerBodySha256: locatedCursor.producerBodySha256,
+          tableNeighbourBodySha256: cursor.tableNeighbourBodySha256,
+          layout: locatedCursor.layout,
+        }) : null,
+        observationBase: observationLayout && Object.freeze({ layout: observationLayout }),
+        playRegionObservation: locatedPlayRegion
+          && Object.freeze({ layout: locatedPlayRegion.playRegionLayout }),
+        targetObservation: locatedTarget && Object.freeze({ layout: locatedTarget.targetLayout }),
+        uiDispatcher: locatedLocal?.uiDispatcher,
+        whisperChat,
+        resignAction,
+        chatPrint,
+        progressObservation,
+        gameThread: locatedLocal?.gameThread,
+        travelAction: locatedLocal?.travelAction,
+        xunlaiAction: locatedLocal?.xunlaiAction,
+        chatAliases: locatedLocal?.chatAliases,
+        chatFiltering: locatedLocal?.chatFiltering,
+        partyObservation: locatedLocal?.partyObservation,
+        preGameControls,
+        quickItemMove: locatedLocal?.quickItemMove,
+        playerEffectObservation: playerEffects,
+        effectIconGeometry: effectIcons,
+        alcoholObservation,
+        nativeHudRendering,
+        playerSkillbarObservation: skillbar.playerSkillbar,
+        teamApply: locatedLocal?.teamApply,
+        skillSlotGeometry: skillbar.geometry,
+        skillCooldownObservation: skillbar.cooldownObservationLayout && skillbar.cooldown,
+      });
+  const located = composed === null
+    ? NO_ENHANCEMENT_CAPABILITIES
+    : intersectEnhancementCapabilities(requestedCapabilities, supportedEnhancementCapabilities(composed));
+  const refused = (feature: LocalClientFeature) => requestedCapabilities[feature] && !located[feature];
+  const playerEffectCounts = playerEffects !== null
     ? []
     : playerEffectCandidateCounts(context.moduleView());
-  const effectIconCounts = includeEffectIcons || effectIcons !== null
+  const effectIconCounts = effectIcons !== null
     ? []
     : effectIconCandidateCounts(context.moduleView());
   const failures = diagnoseFeatureFailures(
@@ -783,19 +745,19 @@ function deriveEnhancementBuild(
   );
   const completeFailures: LocalFeatureFailures = Object.freeze({
     ...failures,
-    ...(requestedCapabilities.alcoholObservation && !includeAlcohol
+    ...(refused("alcoholObservation")
       ? { alcoholObservation: changedFeature("alcoholObservation", "alcohol.post-process-producer") } : {}),
-    ...(requestedCapabilities.nativeHudRendering && !includeNativeHud
+    ...(refused("nativeHudRendering")
       ? { nativeHudRendering: changedFeature("nativeHudRendering", "native-hud.draw-ownership") } : {}),
-    ...(requestedCapabilities.whisperChat && !includeWhispers
+    ...(refused("whisperChat")
       ? { whisperChat: changedFeature("whisperChat", "whisper.native-chat-path") } : {}),
-    ...(requestedCapabilities.resignAction && !includeResign
+    ...(refused("resignAction")
       ? { resignAction: changedFeature("resignAction", "resign.native-chat-path") } : {}),
-    ...(requestedCapabilities.progressObservation && !includeProgress
+    ...(refused("progressObservation")
       ? { progressObservation: changedFeature("progressObservation", "progress.field-accessors") } : {}),
-    ...(requestedCapabilities.chatPrint && !includeChatPrint
+    ...(refused("chatPrint")
       ? { chatPrint: changedFeature("chatPrint", "chat.print-validator") } : {}),
-    ...(requestedCapabilities.preGameControls && !includePreGame
+    ...(refused("preGameControls")
       ? {
           preGameControls: changedFeature(
             "preGameControls",
@@ -803,7 +765,7 @@ function deriveEnhancementBuild(
           ),
         }
       : {}),
-    ...(requestedCapabilities.characterSwitchAction && !includeCharacterSwitch
+    ...(refused("characterSwitchAction")
       ? {
           characterSwitchAction: changedFeature(
             "characterSwitchAction",
@@ -811,7 +773,7 @@ function deriveEnhancementBuild(
           ),
         }
       : {}),
-    ...(requestedCapabilities.playerEffectObservation && !includePlayerEffects
+    ...(refused("playerEffectObservation")
       ? {
           playerEffectObservation: playerEffects === null
             && playerEffectCounts.some((count) => count > 1)
@@ -828,7 +790,7 @@ function deriveEnhancementBuild(
               ),
         }
       : {}),
-    ...(requestedCapabilities.effectIconGeometry && !includeEffectIcons
+    ...(refused("effectIconGeometry")
       ? {
           effectIconGeometry: effectIcons === null
             && effectIconCounts.some((count) => count > 1)
@@ -846,50 +808,23 @@ function deriveEnhancementBuild(
         }
       : {}),
   });
-  const localContributes = includeParty || includeTeam || includeTravel
-    || includeXunlai || includeAliases || includeChatFiltering
-    || includeCharacterSwitch || includeQuickItemMove || includePlayerEffects || includeResign;
-  const source = includeCursor
-    ? locatedCursor
-    : includePlayRegion
-      ? locatedPlayRegion
-      : includeTarget
-        ? locatedTarget
-        : localContributes
-          ? locatedLocal
-          : includePreGame && locatedPlayRegion
-            ? locatedPlayRegion
-            : null;
-  if (source === null || !report.table || report.table.max === null) {
-    return Object.freeze({ build: null, failures: completeFailures });
-  }
-  const observationLayout = includeTarget
-    ? locatedTarget.observationLayout
-    : includeParty || includeTravel || includeXunlai || includeChatFiltering
-      || includePlayerEffects
-      ? locatedLocal!.observationLayout!
-      : skillbar.includeCooldown
-        ? skillbar.cooldownObservationLayout
-        : null;
+  if (composed === null) return Object.freeze({ build: null, failures: completeFailures });
   if (
-    includePlayRegion
-    && observationLayout !== null
+    observationLayout !== null
+    && locatedPlayRegion !== null
     && Object.entries(locatedPlayRegion.playRegionLayout).some(
       ([key, value]) =>
         observationLayout[key as keyof typeof observationLayout] !== value,
     )
-    || [
-      includeTarget ? locatedTarget.observationLayout : null,
-      includeParty || includeXunlai ? locatedLocal?.observationLayout ?? null : null,
-    ].filter((layout) => layout !== null).some(
-      (layout, _index, layouts) => !isDeepStrictEqual(layout, layouts[0]),
-    )
+    || (located.partyObservation || located.xunlaiAction)
+      && locatedTarget !== null
+      && !isDeepStrictEqual(locatedTarget.observationLayout, locatedLocal?.observationLayout)
   ) {
     return Object.freeze({
       build: null,
       failures: Object.freeze({
         ...failures,
-        ...(requestedCapabilities.whisperChat && !includeWhispers
+        ...(refused("whisperChat")
           ? { whisperChat: changedFeature("whisperChat", "whisper.native-chat-path") } : {}),
         ...(requestedCapabilities.targetObservation
           ? {
@@ -926,99 +861,10 @@ function deriveEnhancementBuild(
       }),
     });
   }
-  const baseline = source.baseline;
-  const skillbarBuild = localSkillbarBuildFragment(skillbar, includeParty);
-  if (skillbarBuild === null) {
-    return Object.freeze({ build: null, failures });
-  }
-  const provisional: KnownEnhancementBuild = Object.freeze({
-    sha256: report.sha256,
-    outputSha256: Object.freeze({}),
-    programId: baseline.programId,
-    buildId: Number.parseInt(sha256(official).slice(0, 8), 16) || 1,
-    hookFunction: source.hookFunction,
-    hookParams: Object.freeze(["i32"] as const),
-    hookResults: Object.freeze([] as const),
-    hookBodySha256: source.hookBodySha256,
-    tableSlot: report.table.min,
-    ...(includeCursor ? {
-      cursorEvent: Object.freeze({
-        functionIndex: locatedCursor.cursorFunction,
-        params: cursor.params,
-        results: cursor.results,
-        tableSlot: locatedCursor.cursorTableSlot,
-        producerFunctions: locatedCursor.producerFunctions,
-        producerParams: cursor.producerParams,
-        producerResults: cursor.producerResults,
-        bodySha256: cursor.bodySha256,
-        producerBodySha256: locatedCursor.producerBodySha256,
-        tableNeighbourBodySha256: cursor.tableNeighbourBodySha256,
-        layout: locatedCursor.layout,
-      }),
-    } : {}),
-    ...(observationLayout ? {
-      observationBase: Object.freeze({ layout: observationLayout }),
-    } : {}),
-    ...(includePlayRegion ? {
-      playRegionObservation: Object.freeze({
-        layout: locatedPlayRegion.playRegionLayout,
-      }),
-    } : {}),
-    ...(includeTarget ? {
-      targetObservation: Object.freeze({ layout: locatedTarget.targetLayout }),
-    } : {}),
-    ...(localContributes ? { uiDispatcher: locatedLocal!.uiDispatcher! } : {}),
-    ...(includeWhispers ? { whisperChat: whisperChat! } : {}),
-    ...(includeResign ? { resignAction: resignAction! } : {}),
-    ...(includeChatPrint ? { chatPrint: chatPrint! } : {}),
-    ...(includeProgress ? { progressObservation: progressObservation! } : {}),
-    ...(includeWhispers || includeResign || includeChatPrint || includeTeam || includeTravel || includeXunlai || includeCharacterSwitch
-      ? { gameThread: locatedLocal!.gameThread! }
-      : {}),
-    ...(includeTravel ? { travelAction: locatedLocal!.travelAction! } : {}),
-    ...(includeXunlai ? { xunlaiAction: locatedLocal!.xunlaiAction! } : {}),
-    ...(includeAliases ? { chatAliases: locatedLocal!.chatAliases! } : {}),
-    ...(includeChatFiltering
-      ? { chatFiltering: locatedLocal!.chatFiltering! }
-      : {}),
-    ...(includeParty ? {
-      partyObservation: locatedLocal.partyObservation,
-    } : {}),
-    ...(includePreGame ? { preGameControls: preGameControls! } : {}),
-    ...(includeQuickItemMove ? { quickItemMove: locatedLocal!.quickItemMove! } : {}),
-    ...(includePlayerEffects ? { playerEffectObservation: playerEffects! } : {}),
-    ...(includeEffectIcons ? { effectIconGeometry: effectIcons! } : {}),
-    ...(includeAlcohol ? { alcoholObservation } : {}),
-    ...(includeNativeHud ? { nativeHudRendering: deriveNativeHudRendering(context)! } : {}),
-    ...skillbarBuild.beforeTeam,
-    ...(includeTeam ? { teamApply: locatedLocal!.teamApply! } : {}),
-    ...skillbarBuild.afterTeam,
+  const provisional = withOnlyNeededFacts(composed, {
+    ...located,
+    chatAliases: requestedCapabilities.chatAliases && provedEnhancementCapabilities(composed).chatAliases,
   });
-  const maximum: EnhancementCapabilities = Object.freeze({
-    nativeCursor: includeCursor,
-    targetObservation: includeTarget,
-    partyObservation: includeParty,
-    teamApply: includeTeam,
-    travelAction: includeTravel,
-    xunlaiAction: includeXunlai,
-    chatAliases: includeAliases,
-    chatFiltering: includeChatFiltering,
-    skillSlotGeometry: skillbar.includeGeometry,
-    skillCooldownObservation: skillbar.includeCooldown,
-    playRegionObservation: includePlayRegion,
-    preGameControls: includePreGame,
-    characterSwitchAction: includeCharacterSwitch,
-    quickItemMove: includeQuickItemMove,
-    playerEffectObservation: includePlayerEffects,
-    effectIconGeometry: includeEffectIcons,
-    alcoholObservation: includeAlcohol,
-    nativeHudRendering: includeNativeHud,
-    resignAction: includeResign,
-    whisperChat: includeWhispers,
-    chatPrint: includeChatPrint,
-    progressObservation: includeProgress,
-  });
-  const located = intersectEnhancementCapabilities(requestedCapabilities, maximum);
   // The boundary repeats this rule; applying it here first means a refusal
   // withdraws only the refused features, with an output hash for the rest.
   const accepted = withdrawRefusedFeatures(provisional, located);

@@ -18,6 +18,8 @@ import {
   withDraftedAlternatives,
   withDraftedEffectBodies,
 } from "../../app/tools-cli/generation-file.js";
+import { recordProfiles, recordWrites, type DerivedRecord } from "../../app/tools-cli/generation-record.js";
+import type { KnownEnhancementBuild } from "../../app/client/certification/enhancement-build-model.js";
 
 const DIRECTORY = "app/client/certification";
 const LITERAL = "1111111111111111111111111111111111111111111111111111111111111111";
@@ -33,19 +35,26 @@ function isGeneration(value: unknown): value is ClientGeneration {
     && "builds" in value && Array.isArray(value.builds);
 }
 
-/** The generation a written source exports, read back through a real import. */
-async function generationIn(source: string): Promise<ClientGeneration> {
+/** What a written source exports, read back through a real import, and its output hashes. */
+async function exportedBy(source: string): Promise<{ value: unknown; outputs: unknown }> {
   const directory = await mkdtemp(path.join(tmpdir(), "generation-file-"));
   try {
     const file = path.join(directory, "reviewed-client.ts");
     await writeFile(file, source);
     const exported: Record<string, unknown> = await import(pathToFileURL(file).href);
-    const [generation] = Object.values(exported);
-    assert.ok(isGeneration(generation));
-    return generation;
+    const [value] = Object.values(exported);
+    const outputs = isGeneration(value) ? value.builds[0]?.outputSha256
+      : !!value && typeof value === "object" && "outputSha256" in value ? value.outputSha256 : undefined;
+    return { value, outputs };
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+}
+
+async function generationIn(source: string): Promise<ClientGeneration> {
+  const { value } = await exportedBy(source);
+  assert.ok(isGeneration(value));
+  return value;
 }
 
 const NOVEMBER_3 = `${DIRECTORY}/reviewed-client-2026-11-03-f2a2b07c9c56.ts`;
@@ -91,8 +100,8 @@ test("review --apply creates and registers a generation the client did not have"
   assert.deepEqual(effectsOnly, { id: "2099-01-01-000000000000", builds: [], identities: {}, playerEffectBodies: EFFECTS });
   const registered = registerGeneration(await readFile(`${DIRECTORY}/reviewed-facts.ts`, "utf8"), "2099-01-01-000000000000");
   assert.match(registered,
-    /import \{ NOVEMBER_3_FACTS \} from "\.\/reviewed-client-2026-11-03-f2a2b07c9c56\.js";\nimport \{ FACTS_2099_01_01_000000000000 \} from "\.\/reviewed-client-2099-01-01-000000000000\.js";\n/u);
-  assert.match(registered, /\n {2}NOVEMBER_3_FACTS,\n {2}FACTS_2099_01_01_000000000000,\n\]\);/u);
+    /import \{ NOVEMBER_3_FACTS \} from "\.\/reviewed-client-2026-11-03-f2a2b07c9c56\.js";\nimport \{ CLIENT_2099_01_01_000000000000_FACTS \} from "\.\/reviewed-client-2099-01-01-000000000000\.js";\n/u);
+  assert.match(registered, /\n {2}NOVEMBER_3_FACTS,\n {2}CLIENT_2099_01_01_000000000000_FACTS,\n\]\);/u);
 });
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -125,7 +134,7 @@ for (const [name, draft, expected] of [
   ["registers a new client before the generations released after it",
     { ...NOVEMBER_3_DRAFT, id: "2026-10-15-aaaaaaaaaaaa" },
     { files: [`${DIRECTORY}/reviewed-client-2026-10-15-aaaaaaaaaaaa.ts`, `${DIRECTORY}/reviewed-facts.ts`],
-      note: "\n  OCTOBER_1_FACTS,\n  FACTS_2026_10_15_AAAAAAAAAAAA,\n  OCTOBER_22_FACTS,\n" }],
+      note: "\n  OCTOBER_1_FACTS,\n  CLIENT_2026_10_15_AAAAAAAAAAAA_FACTS,\n  OCTOBER_22_FACTS,\n" }],
 ] as const) {
   test(`review --apply ${name}`, () => {
     const cwd = process.cwd();
@@ -144,3 +153,50 @@ for (const [name, draft, expected] of [
     }
   });
 }
+
+// `certification record` writes what a maintainer used to retype. A wrong edit
+// would pin the hashes of another record, or lose a fact on the way to source.
+const readSource = (file: string) => readOrNull(path.isAbsolute(file) ? file : path.join(ROOT, file));
+const NOVEMBER = REVIEWED_GENERATIONS.at(-1)!;
+const derived = (build: KnownEnhancementBuild, identities: DerivedRecord["identities"] = {}): DerivedRecord => ({
+  build, outputSha256: build.outputSha256, memoryCodeSha256: "6".repeat(64), identities,
+});
+
+test("record replaces only the output hashes of a client that is already reviewed", async () => {
+  // The August test data names no retained client, so no command can derive it.
+  for (const generation of REVIEWED_GENERATIONS.slice(1)) {
+    const build = generation.builds[0]!;
+    const outputs = Object.fromEntries(Object.keys(build.outputSha256).map((profile) => [profile, "7".repeat(64)]));
+    const [same] = recordWrites("ignored", derived(build), REVIEWED_GENERATIONS, readSource);
+    assert.equal(same!.source, readSource(same!.file), `${generation.id}: unchanged hashes leave the file as it is`);
+    const [moved] = recordWrites("ignored", { ...derived(build), outputSha256: outputs }, REVIEWED_GENERATIONS, readSource);
+    assert.deepEqual((await exportedBy(moved!.source)).outputs, outputs, generation.id);
+    assert.equal(moved!.source.replaceAll(/"[0-9a-f]{64}"/gu, ""), same!.source.replaceAll(/"[0-9a-f]{64}"/gu, ""));
+  }
+  assert.throws(() => recordWrites("ignored", { ...derived(NOVEMBER.builds[0]!), outputSha256: {} },
+    REVIEWED_GENERATIONS, readSource), /no longer derives/u);
+});
+
+test("record drafts a complete record for a new client", async () => {
+  const id = "2099-01-01-000000000000";
+  // The applied review registered it with no record; it pins what the newest record pins.
+  const reviewed = [...REVIEWED_GENERATIONS, { id, builds: [], identities: {} }];
+  assert.deepEqual(recordProfiles(NOVEMBER.builds[0]!, reviewed), Object.keys(NOVEMBER.builds[0]!.outputSha256));
+  const build = { ...NOVEMBER.builds[0]!, sha256: "8".repeat(64), tableSlot: 1 };
+  const identities = { [LITERAL]: ["9".repeat(64)] };
+  const [file, registry] = recordWrites(id, derived(build, identities), REVIEWED_GENERATIONS, readSource);
+  assert.deepEqual(await generationIn(file!.source), { id, builds: [build], memoryCodeSha256: "6".repeat(64), identities });
+  assert.match(registry!.source, /CLIENT_2099_01_01_000000000000_FACTS,\n\]\);/u);
+  assert.throws(() => recordWrites(id, derived(build), REVIEWED_GENERATIONS, (path) =>
+    path === file!.file ? file!.source : readSource(path)), /already holds a record/u);
+});
+
+test("record writes a same-day rebuild as a reference to the client it rebuilds", async () => {
+  const build = { ...NOVEMBER.builds[0]!, sha256: "8".repeat(64), buildId: 7 };
+  const [file] = recordWrites("2099-01-01-000000000000",
+    { ...derived(build, { [LITERAL]: ["9".repeat(64)] }), memoryCodeSha256: NOVEMBER.memoryCodeSha256! }, REVIEWED_GENERATIONS, readSource);
+  assert.deepEqual((await exportedBy(file!.source)).value, {
+    id: "2099-01-01-000000000000", relinkOf: NOVEMBER.id, sha256: "8".repeat(64),
+    outputSha256: build.outputSha256, buildId: 7, memoryCodeSha256: NOVEMBER.memoryCodeSha256,
+  });
+});

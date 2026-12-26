@@ -93,10 +93,14 @@ interface RuntimePredecessor {
   readonly enhancementInputSha256?: string;
 }
 
-/** One canonical enumeration of every module the runtime can serve. */
+/**
+ * One canonical enumeration of every module the runtime can serve. Only a
+ * draft record passes fewer `launches`: those the new client supports so far.
+ */
 export function runtimePredecessors(
   official: Uint8Array,
   verify: ClientVerifier = clientVerifier(official),
+  launches: Readonly<Record<string, EnhancementCapabilities>> = RELEASE_ENHANCEMENT_CAPABILITIES,
 ): Readonly<{
   officialSha256: string;
   predecessors: readonly RuntimePredecessor[];
@@ -111,9 +115,7 @@ export function runtimePredecessors(
   const predecessors: RuntimePredecessor[] = [
     { profile: templateBuild ? "file-compatible" : "official", bytes: selectedInput },
   ];
-  for (const [launch, capabilities] of Object.entries(
-    RELEASE_ENHANCEMENT_CAPABILITIES,
-  )) {
+  for (const [launch, capabilities] of Object.entries(launches)) {
     const profile = enhancementCapabilityProfile(capabilities);
     if (!profile) throw new Error(`invalid ${launch} release capability set`);
     const profileBuild = verify(capabilities).enhancementBuild;

@@ -123,8 +123,10 @@ hash. The transform input is the build the verifier derives from the bytes,
 never the reviewed record, so the report names the module a launch would
 serve. After a transform change, run it on every retained client:
 `bundleFailure` names the first profile whose hash moved, and
-`derivedOutputSha256` holds the hashes to review and pin. The verifier runs
-once per profile, so allow several seconds per client.
+`derivedOutputSha256` holds the hashes to review. Pin them with
+`pnpm certification record BUNDLE_DIR` (`--check` only compares): for a client
+that has a record it writes the output hashes and nothing else. The verifier
+runs once per profile, so allow several seconds per client.
 
 ## Manual template recovery
 
@@ -320,14 +322,30 @@ review, so one command prepares it:
    from a client the generation's builds do not list. An unapplied draft
    grants nothing. An applied alternative is a reviewed fact: the verifier
    accepts that body for that literal in every client, so review each pair.
-   Facts the packet does not draft (a pinned per-proof slot, Quick Item
-   Move's reviewed `memoryCodeSha256`) are written by hand. Proof files keep only the August
+   Facts the packet does not draft (a pinned per-proof slot, the
+   `quickItemMove` record) are written by hand. Proof files keep only the August
    and October 1 references. Keep the previous client proving.
-4. Complete the generation file: the Enhancement record, and from
-   `pnpm certification reviewed-identities PATH/Gw.jspi.wasm` its
-   `memoryCodeSha256` and the identity entries that no older generation
-   already lists. `playerEffectBodies` comes from the draft, and only when an
-   effect body really changed; a relink finds them by identity.
+4. Write the record:
+
+   ```bash
+   pnpm certification record "$STORE/<bundle-reference>"
+   ```
+
+   It adds what the verifier derives from the client to its generation file:
+   the Enhancement record of every feature that proves, the output hashes,
+   `memoryCodeSha256`, and the identity entries that no older generation
+   lists. It names the features that do not prove yet and leaves them out.
+   When every fact equals an older client's (a same-day rebuild), the file
+   names that client with `relinkOf` and holds only its own hashes and build
+   ID. Review the diff as you review any fact.
+
+   Quick Item Move is not drafted when the memory code changed, because
+   nothing in the client witnesses its item and trade fields. Review those
+   fields, add `quickItemMove` to the record by hand, run `record` again for
+   the output hash, and add the identities that
+   `pnpm certification reviewed-identities PATH/Gw.jspi.wasm` still prints.
+   `playerEffectBodies` comes from the draft, and only when an effect body
+   really changed; a relink finds them by identity.
 5. Run `tests/client-artifact/patch-day-replay.test.ts`. It must pass, and the
    new client's record must prove every feature it supports with every
    generation. A client that is not a relink of the previous generation needs

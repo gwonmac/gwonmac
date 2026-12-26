@@ -18,6 +18,7 @@ import {
 } from "../../shared/enhancement-contracts.js";
 import { isAlcoholObservationProof } from "./enhancement-alcohol-proof.js";
 import {
+  provedEnhancementCapabilities,
   supportedEnhancementCapabilities,
   type KnownEnhancementBuild,
 } from "./enhancement-builds.js";
@@ -630,16 +631,28 @@ function acceptsFacts(
  */
 function neededFacts(
   build: KnownEnhancementBuild,
+  capabilitiesOf = supportedEnhancementCapabilities,
 ): ReadonlyMap<EnhancementCapability, readonly EnhancementFact[]> {
   const present = presentFacts(build);
   const supportedWithout = present.map((fact) => ({
     fact,
-    supported: supportedEnhancementCapabilities(withoutFacts(build, new Set([fact]))),
+    supported: capabilitiesOf(withoutFacts(build, new Set([fact]))),
   }));
   return new Map(ENHANCEMENT_CAPABILITY_FIELDS.map((feature) => [
     feature,
     supportedWithout.filter(({ supported }) => !supported[feature]).map(({ fact }) => fact),
   ]));
+}
+
+/** `build` without the facts that none of the proved `features` needs. */
+export function withOnlyNeededFacts(
+  build: KnownEnhancementBuild,
+  features: EnhancementCapabilities,
+): KnownEnhancementBuild {
+  const needs = neededFacts(build, provedEnhancementCapabilities);
+  const needed = new Set(ENHANCEMENT_CAPABILITY_FIELDS.flatMap((feature) =>
+    features[feature] ? needs.get(feature) ?? [] : []));
+  return withoutFacts(build, new Set(presentFacts(build).filter((fact) => !needed.has(fact))));
 }
 
 /**

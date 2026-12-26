@@ -12,6 +12,7 @@
  * it downstream.
  */
 import {
+  capabilityRecord,
   enhancementCapabilitiesRequested,
   NO_ENHANCEMENT_CAPABILITIES,
   ENHANCEMENT_TRANSFORM_ABI,
@@ -165,25 +166,6 @@ function enhancementCache(
   if (expectedOutputSha256 === null) {
     throw new Error("Enhancement capability profile has no certified output");
   }
-  const capabilityIdentity = {
-    nativeCursor: capabilities.nativeCursor,
-    targetObservation: capabilities.targetObservation,
-    partyObservation: capabilities.partyObservation,
-    teamApply: capabilities.teamApply,
-    travelAction: capabilities.travelAction,
-    xunlaiAction: capabilities.xunlaiAction,
-    chatAliases: capabilities.chatAliases,
-    resignAction: capabilities.resignAction,
-    whisperChat: capabilities.whisperChat,
-    alcoholObservation: capabilities.alcoholObservation,
-    skillSlotGeometry: capabilities.skillSlotGeometry,
-    skillCooldownObservation: capabilities.skillCooldownObservation,
-    playerEffectObservation: capabilities.playerEffectObservation,
-    nativeHudRendering: capabilities.nativeHudRendering,
-    playRegionObservation: capabilities.playRegionObservation,
-    preGameControls: capabilities.preGameControls,
-    characterSwitchAction: capabilities.characterSwitchAction,
-  };
   return {
     inputSha256: build.sha256,
     cacheRoot,
@@ -194,7 +176,8 @@ function enhancementCache(
     buildFingerprint: buildFingerprint({
       verifierAbi: SEMANTIC_VERIFIER_ABI,
       build,
-      capabilities: capabilityIdentity,
+      // One order for every caller: the fingerprint reads the keys as they come.
+      capabilities: capabilityRecord((field) => capabilities[field]),
     }),
     expectedOutputSha256,
   };

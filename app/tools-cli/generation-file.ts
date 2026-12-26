@@ -22,7 +22,7 @@ import { REVIEWED_FEATURES } from "./fact-review.js";
 export const GENERATION_DIRECTORY = "app/client/certification";
 export const REVIEWED_FACTS_FILE = `${GENERATION_DIRECTORY}/reviewed-facts.ts`;
 /** The checkout this file belongs to, so `--apply` edits it from any working directory. */
-const REPOSITORY_ROOT = fileURLToPath(new URL("../../", import.meta.url));
+export const REPOSITORY_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
 const BUNDLE_ID = /^\d{4}-\d{2}-\d{2}-[0-9a-f]{12}$/u;
 const DIGEST = /^[0-9a-f]{64}$/u;
@@ -112,8 +112,9 @@ export function withDraftedAlternatives(source: string, alternatives: DraftedAlt
   return `${source.slice(0, insert)}  alternatives: {\n${entryLines(alternatives, note, "    ")}  },\n${source.slice(insert)}`;
 }
 
+/** `pnpm release:facts` accepts only names that end in `_FACTS`. */
 export function generationConstant(id: string): string {
-  return `FACTS_${id.replaceAll("-", "_").toUpperCase()}`;
+  return `CLIENT_${id.replaceAll("-", "_").toUpperCase()}_FACTS`;
 }
 
 /** A generation file that holds only reviewed drafts. */
@@ -138,8 +139,7 @@ ${entryLines(alternatives, note, "    ")}  },
 ` : ""}
 export const ${generationConstant(id)}: ClientGeneration = Object.freeze({
   id: "${id}",
-  // Add the Enhancement record, memoryCodeSha256 and identity table
-  // (docs/recertify.md, "Recover a relocation rebuild").
+  // \`pnpm certification record\` fills in the record and its identities.
   builds: Object.freeze([]),
   identities: Object.freeze({}),
 ${effectBodies ? effectBodyLines(effectBodies, note) : ""}${hasAlternatives ? "  facts: FACTS,\n" : ""}});
@@ -159,7 +159,7 @@ function clientDate(id: string): string {
 export function registerGeneration(source: string, id: string): string {
   const constant = generationConstant(id);
   const imports = [...source.matchAll(/^import \{ (\w+) \} from "\.\/reviewed-client-([^"]+)\.js";\n/gmu)];
-  const list = source.indexOf("export const REVIEWED_GENERATIONS: readonly ClientGeneration[] = Object.freeze([\n");
+  const list = source.indexOf("export const REVIEWED_GENERATIONS: readonly ClientGeneration[] = withRelinks([\n");
   const listEnd = list < 0 ? -1 : source.indexOf("\n]);", list);
   const lastImport = imports.at(-1);
   if (!lastImport || lastImport.index === undefined || listEnd < 0) {

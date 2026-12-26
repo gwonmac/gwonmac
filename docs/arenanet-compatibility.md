@@ -218,7 +218,8 @@ locator already meets the final relocation-resistant bar. At verifier ABI 10:
   `playerEffectBodies` entry in its generation file; and
 - every per-client fact lives in that client's generation file
   (`reviewed-client-<id>.ts`): its records, its identity table, and its
-  `facts` (alternatives to reviewed literals and the per-proof slots). Proof
+  `facts` (alternatives to reviewed literals and the per-proof slots). A
+  rebuild with the same facts names the client it rebuilds (`relinkOf`). Proof
   files hold only the August and October 1 references. Some facts stay pinned
   to one client's layout, so a relink that moves them refuses until a release
   adds them:

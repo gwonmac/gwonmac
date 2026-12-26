@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   ENHANCEMENT_BUILDS,
+  supportedEnhancementCapabilities,
   type KnownEnhancementBuild,
 } from "../../app/client/certification/enhancement-builds.js";
-import { withdrawRefusedFeatures } from "../../app/client/certification/enhancement-feature-acceptance.js";
+import { withdrawRefusedFeatures, withOnlyNeededFacts } from "../../app/client/certification/enhancement-feature-acceptance.js";
 import {
   acceptLocalClientVerification,
   isLocalClientVerification,
@@ -397,11 +398,12 @@ describe("local client verification boundary", () => {
   });
 
   it("closes proved feature verdicts through the capability registry", () => {
+    const { playRegionObservation, ...rest } = ENHANCEMENT;
+    assert.ok(playRegionObservation);
     const withoutPlayRegion = {
-      ...ENHANCEMENT,
+      ...withOnlyNeededFacts(rest, supportedEnhancementCapabilities(rest)),
       outputSha256: { "features-01": "7".repeat(64) },
     };
-    delete withoutPlayRegion.playRegionObservation;
     const verification = verificationFor(withoutPlayRegion, ALL);
 
     assert.equal(verification.featureVerdicts.nativeCursor.status, "proved");
