@@ -363,8 +363,6 @@ export class MultipleAccountsController {
           name: request.name,
           templates: "private",
           builds: "private",
-          copySingleBuilds: false,
-          copySingleTemplates: false,
         }, paths);
       } catch (error) {
         // Ambiguous publication refuses all follow-up mutation until restart;

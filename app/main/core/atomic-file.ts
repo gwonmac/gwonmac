@@ -170,14 +170,6 @@ export async function writeAtomicJson(
   await writeAtomic(path, JSON.stringify(value), mode);
 }
 
-export async function writeAtomicJsonExclusive(
-  path: string,
-  value: unknown,
-  mode?: number,
-): Promise<void> {
-  await writeAtomicExclusive(path, JSON.stringify(value), mode);
-}
-
 /** Chunk publication: write under a unique temp name in the same directory, then rename. */
 export async function writeAtomicInDir(
   dir: string,

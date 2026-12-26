@@ -39,7 +39,7 @@ import {
   EMPTY_LIBRARY,
   parseBuildLibrary,
 } from "../../shared/builds/parse-library.js";
-import { writeAtomicJson, writeAtomicJsonExclusive } from "./atomic-file.js";
+import { writeAtomicJson } from "./atomic-file.js";
 import { readJsonDocument, setAside } from "./json-document.js";
 
 /** Owner-only: a build library is a player's own work, not shared state. */
@@ -71,15 +71,5 @@ export async function saveBuildLibrary(
 ): Promise<BuildLibrary> {
   const cleaned = parseBuildLibrary(value);
   await writeAtomicJson(path, cleaned, LIBRARY_MODE);
-  return cleaned;
-}
-
-/** First-account import: publish a complete library without replacing recovery data. */
-export async function saveBuildLibraryExclusive(
-  path: string,
-  value: BuildLibrary,
-): Promise<BuildLibrary> {
-  const cleaned = parseBuildLibrary(value);
-  await writeAtomicJsonExclusive(path, cleaned, LIBRARY_MODE);
   return cleaned;
 }
