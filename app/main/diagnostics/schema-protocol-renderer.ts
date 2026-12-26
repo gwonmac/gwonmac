@@ -15,6 +15,8 @@ import {
   WASM_ABORT_REASON_KINDS,
   WASM_GROWTH_OUTCOMES,
   WASM_MEMORY_PROBE_STATUSES,
+  RENDERER_EVENTS,
+  type RendererEventName,
   type RendererMilestone,
 } from "../../shared/diagnostics.js";
 import {
@@ -181,6 +183,19 @@ function plainMilestoneSchema<const Names extends readonly string[]>(
     readonly [Name in Names[number]]: typeof PLAIN_MILESTONE_SPEC;
   };
 }
+
+type RendererEventSchema = {
+  readonly [Name in RendererEventName]: Readonly<{
+    scope: "owner";
+    subsystem: (typeof RENDERER_EVENTS)[Name]["subsystem"];
+    level: (typeof RENDERER_EVENTS)[Name]["level"];
+    fields: Readonly<{ fingerprint: typeof rendererFingerprintOrNull }>;
+  }>;
+};
+
+/** The spec of each event the renderer reports; `RENDERER_EVENTS` names them. */
+const RENDERER_EVENT_SCHEMA = Object.fromEntries(Object.entries(RENDERER_EVENTS).map(([name, event]) =>
+  [name, { scope: "owner", ...event, fields: { fingerprint: rendererFingerprintOrNull } }])) as RendererEventSchema;
 
 export const PROTOCOL_AND_RENDERER_EVENT_SCHEMA = {
   // Protocol requests and their four closed span families.
@@ -429,98 +444,7 @@ export const PROTOCOL_AND_RENDERER_EVENT_SCHEMA = {
     level: "warn",
     fields: { action: captureAction, outcome: incompleteCommandOutcome },
   },
-  "renderer.windowError": {
-    scope: "owner",
-    subsystem: "renderer",
-    level: "error",
-    fields: { fingerprint: rendererFingerprintOrNull },
-  },
-  "renderer.unhandledRejection": {
-    scope: "owner",
-    subsystem: "renderer",
-    level: "error",
-    fields: { fingerprint: rendererFingerprintOrNull },
-  },
-  "graphics.contextLost": {
-    scope: "owner",
-    subsystem: "graphics",
-    level: "error",
-    fields: { fingerprint: rendererFingerprintOrNull },
-  },
-  "graphics.contextRestored": {
-    scope: "owner",
-    subsystem: "graphics",
-    level: "info",
-    fields: { fingerprint: rendererFingerprintOrNull },
-  },
-  "graphics.presentationFailed": {
-    scope: "owner",
-    subsystem: "graphics",
-    level: "error",
-    fields: { fingerprint: rendererFingerprintOrNull },
-  },
-  "client.glueLoadFailed": {
-    scope: "owner",
-    subsystem: "renderer",
-    level: "error",
-    fields: { fingerprint: rendererFingerprintOrNull },
-  },
-  "filesystem.persistenceFailed": {
-    scope: "owner",
-    subsystem: "renderer",
-    level: "error",
-    fields: { fingerprint: rendererFingerprintOrNull },
-  },
-  "audio.resumeFailed": {
-    scope: "owner",
-    subsystem: "renderer",
-    level: "warn",
-    fields: { fingerprint: rendererFingerprintOrNull },
-  },
-  "pointerLock.failed": {
-    scope: "owner",
-    subsystem: "renderer",
-    level: "warn",
-    fields: { fingerprint: rendererFingerprintOrNull },
-  },
-  // A demand read the client was awaiting rejected — the failure mode behind
-  // black textures. The count and timestamps tie a visual artifact report to
-  // the reads that failed under it.
-  "snapshot.readFailed": {
-    scope: "owner",
-    subsystem: "snapshot",
-    level: "error",
-    fields: { fingerprint: rendererFingerprintOrNull },
-  },
-  // A client prefetch rejected. The client never retries it, so the file's
-  // icon or sound stays missing for the rest of the instance.
-  "snapshot.cacheFailed": {
-    scope: "owner",
-    subsystem: "snapshot",
-    level: "error",
-    fields: { fingerprint: rendererFingerprintOrNull },
-  },
-  // The 1024-program ceiling was reached; later programs degrade to
-  // pass-through polling. Its absence in a capture rules the cache out of a
-  // rendering-artifact investigation.
-  "graphics.programCacheSaturated": {
-    scope: "owner",
-    subsystem: "graphics",
-    level: "warn",
-    fields: { fingerprint: rendererFingerprintOrNull },
-  },
-  "clipboard.copied": {
-    scope: "owner",
-    subsystem: "renderer",
-    level: "info",
-    fields: { fingerprint: rendererFingerprintOrNull },
-  },
-  "clipboard.writeFailed": {
-    scope: "owner",
-    subsystem: "renderer",
-    level: "warn",
-    fields: { fingerprint: rendererFingerprintOrNull },
-  },
+  ...RENDERER_EVENT_SCHEMA,
   "graphics.detected": {
     scope: "owner",
     subsystem: "graphics",

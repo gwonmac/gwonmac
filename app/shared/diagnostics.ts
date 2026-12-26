@@ -37,24 +37,43 @@ export type DiagnosticSubsystem =
 export type DiagnosticScalar = string | number | boolean | null;
 export type DiagnosticFields = Record<string, DiagnosticScalar>;
 
-export const RENDERER_EVENT_NAMES = [
-  "renderer.windowError",
-  "renderer.unhandledRejection",
-  "graphics.contextLost",
-  "graphics.contextRestored",
-  "graphics.presentationFailed",
-  "client.glueLoadFailed",
-  "filesystem.persistenceFailed",
-  "audio.resumeFailed",
-  "pointerLock.failed",
-  "snapshot.readFailed",
-  "snapshot.cacheFailed",
-  "graphics.programCacheSaturated",
-  "clipboard.copied",
-  "clipboard.writeFailed",
-] as const;
+/**
+ * Every event the renderer reports, and how main records it; it carries at most
+ * an error fingerprint. A new event is one line here and its name in the classic
+ * script `renderer/diagnostics.ts`, which cannot import this list. A release
+ * test compares the two.
+ */
+export const RENDERER_EVENTS = {
+  "renderer.windowError": { subsystem: "renderer", level: "error" },
+  "renderer.unhandledRejection": { subsystem: "renderer", level: "error" },
+  "graphics.contextLost": { subsystem: "graphics", level: "error" },
+  "graphics.contextRestored": { subsystem: "graphics", level: "info" },
+  "graphics.presentationFailed": { subsystem: "graphics", level: "error" },
+  "client.glueLoadFailed": { subsystem: "renderer", level: "error" },
+  "filesystem.persistenceFailed": { subsystem: "renderer", level: "error" },
+  "audio.resumeFailed": { subsystem: "renderer", level: "warn" },
+  "pointerLock.failed": { subsystem: "renderer", level: "warn" },
+  // A demand read the client was awaiting rejected — the failure mode behind
+  // black textures. The count and timestamps tie a visual artifact report to
+  // the reads that failed under it.
+  "snapshot.readFailed": { subsystem: "snapshot", level: "error" },
+  // A client prefetch rejected. The client never retries it, so the file's
+  // icon or sound stays missing for the rest of the instance.
+  "snapshot.cacheFailed": { subsystem: "snapshot", level: "error" },
+  // The 1024-program ceiling was reached; later programs degrade to
+  // pass-through polling. Its absence in a capture rules the cache out of a
+  // rendering-artifact investigation.
+  "graphics.programCacheSaturated": { subsystem: "graphics", level: "warn" },
+  "clipboard.copied": { subsystem: "renderer", level: "info" },
+  "clipboard.writeFailed": { subsystem: "renderer", level: "warn" },
+} as const satisfies Readonly<Record<string, Readonly<{
+  subsystem: DiagnosticSubsystem;
+  level: DiagnosticLevel;
+}>>>;
 
-export type RendererEventName = (typeof RENDERER_EVENT_NAMES)[number];
+export type RendererEventName = keyof typeof RENDERER_EVENTS;
+
+export const RENDERER_EVENT_NAMES = Object.keys(RENDERER_EVENTS) as readonly RendererEventName[];
 
 export interface RendererDiagnosticEvent {
   timestampUs: number;
@@ -560,37 +579,7 @@ function hasRendererMetricShape(value: unknown): value is RendererMetrics {
 
 /** What one field implies about another. */
 function isConsistent(metrics: RendererMetrics): boolean {
-  const counters: readonly RendererNumericMetric[] = [
-    "rafCount",
-    "rafOver33",
-    "rafOver50",
-    "swapCount",
-    "snapshotReads",
-    "snapshotBytes",
-    "snapshotMemoryReads",
-    "memoryHits",
-    "nativeHits",
-    "coalesced",
-    "glProgramQueryHits",
-    "glProgramQueryMisses",
-    "memoryCacheBytes",
-    "memoryCacheChunks",
-    "pendingChunks",
-    "activeDemand",
-    "activePrefetch",
-    "queuedDemand",
-    "queuedPrefetch",
-    "cacheEvictions",
-    "queuePromotions",
-    "socketSendCalls",
-    "socketPayloadBytes",
-    "socketSourceBackingMaxBytes",
-    "socketCompactBytes",
-    "socketSettles",
-    "inputToSubmitCount",
-    "droppedRecords",
-    "wasmHeapBytes",
-  ];
+  const counters = RENDERER_NUMERIC_METRICS.filter((metric) => metric !== "intervalMs");
   const bounded = ({ name, countKey }: (typeof RENDERER_HISTOGRAMS)[number]) => {
     const count = metrics[countKey];
     const { buckets, totalUs, minUs, maxUs } = metrics[name];
