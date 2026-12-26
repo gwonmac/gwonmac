@@ -65,6 +65,14 @@ preferences were reset** pending across restarts until the player dismisses
 the recovery notices. Ordinary read failures remain fatal and are never
 treated as corruption.
 
+Every other stored JSON document follows the same split (`json-document.ts`):
+only damaged content is set aside, never a file that could not be read. A
+damaged `templates.json` is copied to a backup and stays in place until the
+next save replaces it. The account starts without a library, so the game keeps
+its own template files; an empty library would delete them. When the library
+cannot be read at all, the account also starts, and that window saves no
+templates.
+
 The guided launcher tour has been removed. Existing `introductionVersion`
 fields are ignored on load and disappear on the next presentation save.
 
@@ -164,7 +172,8 @@ hidden after `ready-to-show`; the game renderer then submits the dedicated
 `gameReadyToPresent` event with its owning profile. Main accepts that event once per document,
 restores maximize or fullscreen state, and presents the window only if the
 launch still owns focus. A crash or 90-second timeout destroys only that
-profile window and returns a local retry state. Diagnostics are not used as
+profile window and returns a local retry state. A crash first rolls back an
+unconfirmed client, so Retry opens one that worked. Diagnostics are not used as
 presentation control flow.
 
 **Open** means the profile owns an existing native game window with a live

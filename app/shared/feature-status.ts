@@ -36,8 +36,8 @@ export type FeatureStatus = Readonly<{
  * leaves the switch working, and only the plain game holds the switches.
  */
 const REASONS: Readonly<Record<Exclude<FeatureOffReason, "needs" | "wrong-area" | "not-in-release">, Readonly<{ text: string; tone: ReasonTone; locked: boolean }>>> = {
-  "plain-game": { text: "Off while you play the plain game.", tone: "muted", locked: true },
-  "needs-restart": { text: "Starts the next time you open Guild Wars.", tone: "warning", locked: false },
+  "plain-game": { text: "Features are turned off.", tone: "muted", locked: true },
+  "needs-restart": { text: "Starts after you restart the launcher.", tone: "warning", locked: false },
   "switched-off": { text: "Off", tone: "muted", locked: false },
   "needs-update": { text: "Needs a GWonMac update for this Guild Wars build.", tone: "muted", locked: false },
   "not-proven": { text: BUILD_CHECK_FAILED, tone: "warning", locked: false },

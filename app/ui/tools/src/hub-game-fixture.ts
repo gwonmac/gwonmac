@@ -1,7 +1,8 @@
 /** Synthetic game command boundary for Hub. Runs the production apply runners offline. */
 import { parseBuildLibrary } from '../../../shared/builds/parse-library';
 import { ref } from 'vue';
-import { createDemoHost, type ToolsHost } from './host';
+import { createDemoHost } from './demo-host';
+import { type ToolsHost } from './host';
 import { demoLibrary } from './fixtures';
 import { liveParty, type LiveParty } from '../../../shared/builds/live-party';
 import { buildId, teamId, mapTeamSlots, type BuildLibrary, skillBarOf, skillId, type Build, type HeroId, type ProfessionPair } from '../../../shared/builds/library';
@@ -87,7 +88,7 @@ export function createHubGameFixture(record: (action: string) => void, options: 
     ...(options.realTime ? {} : { confirmationTime: { now: () => clock, sleep: async (milliseconds: number) => { clock += milliseconds; } } }) });
   const host: ToolsHost = { ...base, party,
     async loadLibrary() { return { library, recovered: false }; },
-    async saveLibrary(value) { library = value; if (!scaled) localStorage.setItem("hub-fixture-library", JSON.stringify(value)); return value; },
+    async saveLibrary(value) { library = value; if (!scaled) localStorage.setItem("hub-fixture-library", JSON.stringify(value)); return { status: "saved", library: value }; },
     async loadTemplates() {
       if (options.templatesMs) await new Promise(resolve => setTimeout(resolve, options.templatesMs));
       return [

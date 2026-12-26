@@ -172,8 +172,12 @@ export async function prepareWindowState(
   statePath = gamePaths().windowState,
   newWindowOrdinal?: number,
 ): Promise<boolean> {
+  // A placement that cannot be read right now must not stop the account from opening.
   const loaded = await loadWindowState(statePath, () => {
     logEvent({ k: "window.stateCorruptCleared" }, diagnosticOwnerId);
+  }).catch((error: unknown) => {
+    console.error("Window placement could not be restored", errorCode(error));
+    return null;
   });
   const restored = loaded
     ? fitWindowStateToDisplays(loaded, workAreas(), primaryWorkArea())
@@ -722,9 +726,21 @@ export function createMainWindow(
     if (isQuitting() || windowRegistry.profileWindow(context.profileId) !== win) return;
     const presentation = gamePresentationGates.get(win);
     if (presentation && !presentation.settled) {
-      presentation.fail(new Error("game renderer stopped before its first frame"));
-      options.onRendererFailure?.();
-      if (!win.isDestroyed()) win.destroy();
+      // The same evidence against a new client as a later crash: roll it back first, so the
+      // launcher's Retry opens a client that works.
+      const evidence = details.reason === "clean-exit" ? Promise.resolve() : host.prepareRendererRecovery();
+      void evidence
+        .catch((error) => {
+          logEvent({
+            k: "renderer.recoveryPreparationFailed",
+            code: errorCode(error),
+          }, diagnosticOwnerId);
+        })
+        .finally(() => {
+          presentation.fail(new Error("game renderer stopped before its first frame"));
+          options.onRendererFailure?.();
+          if (!win.isDestroyed()) win.destroy();
+        });
       return;
     }
     if (

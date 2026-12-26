@@ -19,8 +19,8 @@ describe("launcher update settings", () => {
         openReleases: noOp,
       },
     });
-    expect(wrapper.text()).toContain("Automatically check for launcher updates");
-    expect(wrapper.text()).toContain("Guild Wars game files update separately");
+    expect(wrapper.text()).toContain("Check for GWonMac updates automatically");
+    expect(wrapper.text()).toContain("Guild Wars itself always updates when the launcher starts");
   });
 
   it("opens Releases instead of looping a manual Stable return through Check now", async () => {
@@ -76,6 +76,7 @@ describe("Game Files settings", () => {
       props: {
         readiness: {
           state: "playable",
+          notice: null,
           backgroundDownload: {
             status: "running",
             received: 1024 ** 3,
@@ -124,6 +125,7 @@ describe("Game Files settings", () => {
       props: {
         readiness: {
           state: "playable",
+          notice: null,
           backgroundDownload: { status: "failed", errorCode: "net_offline" },
         },
         info: null,
@@ -154,8 +156,9 @@ describe("non-blocking game file banners", () => {
       backgroundDownload: null,
       notice: "rejected-candidate-fallback",
     })).toEqual({
-      title: "Using the previous game client",
-      detail: "A newer client did not start correctly. Your existing verified client is ready to play.",
+      title: "Playing the previous Guild Wars version",
+      detail: "The newest one did not start correctly on this Mac.",
+      retry: true,
     });
   });
 });

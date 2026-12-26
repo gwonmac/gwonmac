@@ -4,7 +4,7 @@
  * the application composition root.
  */
 import { dialog, session, type BrowserWindow } from "electron";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import type {
   AccountProfileCreateRequest,
   AccountTemplateLibrary,
@@ -21,6 +21,7 @@ import {
   type ProfileId,
 } from "../shared/multiple-accounts.js";
 import type { ClientRuntime } from "../client/client-runtime.js";
+import { errorCode } from "../shared/errors.js";
 import {
   AccountTemplateSessions,
   loadAccountTemplateLibrary,
@@ -87,6 +88,7 @@ export class MultipleAccountsController {
   private readonly accountsLock = new Mutex();
   private readonly templatesLock = new Mutex();
   private readonly templateSessions = new AccountTemplateSessions<BrowserWindow>();
+  private readonly unreadTemplates = new WeakSet<BrowserWindow>();
   private readonly credentialsStores = new Map<string, CredentialsStore>();
   private readonly steamSessionStores = new Map<string, SteamSessionStore>();
   private readonly profileProtocolSessions = new Set<ProfileId>();
@@ -228,7 +230,7 @@ export class MultipleAccountsController {
 
   private refuseProfileRemovalWhileActive(
     profileId: ProfileId,
-    action: "archiving" | "deleting",
+    action: "archiving" | "deleting" | "resetting",
   ): void {
     const state = this.profileRuntime.get(profileId).state;
     if (state === "queued") {
@@ -361,8 +363,6 @@ export class MultipleAccountsController {
           name: request.name,
           templates: "private",
           builds: "private",
-          copySingleBuilds: false,
-          copySingleTemplates: false,
         }, paths);
       } catch (error) {
         // Ambiguous publication refuses all follow-up mutation until restart;
@@ -451,6 +451,30 @@ export class MultipleAccountsController {
     });
   }
 
+  /**
+   * Marks one account's saved game files for removal. The next launch clears them before the
+   * game can mount them (applyPendingSessionStorageReset).
+   */
+  resetGameStorage(parent: BrowserWindow, profileId: ProfileId): Promise<boolean> {
+    return this.accountsLock.run(async () => {
+      const storage = resolveProfileStorage(this.workspace, profileId, this.options.paths);
+      this.refuseProfileRemovalWhileActive(profileId, "resetting");
+      const { response } = await dialog.showMessageBox(parent, {
+        type: "warning",
+        buttons: ["Reset Saved Game Files", "Cancel"],
+        defaultId: 1,
+        cancelId: 1,
+        message: "Reset this account’s saved game files?",
+        detail:
+          "This removes the settings, templates, screenshots, and chat logs that Guild Wars saved for this account. Your saved login, the Build Library, shared templates, and downloaded game files are kept.",
+      });
+      if (response !== 0) return false;
+      if (storage.root !== null) await mkdir(storage.root, { recursive: true });
+      await writeFile(storage.gameStorageClearRequest, "", { mode: 0o600 });
+      return true;
+    });
+  }
+
   loadTemplates(win: BrowserWindow): Promise<AccountTemplateLibrary | null> {
     return this.templatesLock.run(async () => {
       const context = windowRegistry.contextForWebContents(win.webContents.id);
@@ -462,9 +486,21 @@ export class MultipleAccountsController {
       );
       if (storage.templates === null) return null;
       const profile = this.profileFor(context.profileId);
-      const library = await loadAccountTemplateLibrary(storage.templates);
-      if (profile.templates === "shared") this.templateSessions.begin(win, library);
-      else this.templateSessions.forget(win);
+      this.templateSessions.forget(win);
+      this.unreadTemplates.delete(win);
+      let library: AccountTemplateLibrary | null;
+      try {
+        library = await loadAccountTemplateLibrary(storage.templates);
+      } catch (error) {
+        // Not damage, so the file stays as it is. The account starts with the game's own
+        // templates, and this window saves nothing over a library it never received.
+        console.error("Account templates could not be read", errorCode(error));
+        this.unreadTemplates.add(win);
+        return null;
+      }
+      if (profile.templates === "shared") {
+        this.templateSessions.begin(win, library ?? { revision: 0, entries: [] });
+      }
       return library;
     });
   }
@@ -480,10 +516,13 @@ export class MultipleAccountsController {
       );
       if (storage.templates === null) return;
       const profile = this.profileFor(context.profileId);
+      if (this.unreadTemplates.has(win)) {
+        throw new Error("Templates could not be read; reload before saving them");
+      }
       if (profile.templates === "private") {
         const current = await loadAccountTemplateLibrary(storage.templates);
         await saveAccountTemplateLibrary(storage.templates, {
-          revision: current.revision + 1,
+          revision: (current?.revision ?? 0) + 1,
           entries,
         });
         return;

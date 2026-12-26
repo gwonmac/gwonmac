@@ -34,14 +34,13 @@
  * and `onRecovered` fires — the caller is expected to tell somebody, not to
  * treat the empty result as normal.
  */
-import { readFile } from "node:fs/promises";
-import type { BuildId, BuildLibrary } from "../../shared/builds/library.js";
+import type { BuildLibrary } from "../../shared/builds/library.js";
 import {
   EMPTY_LIBRARY,
   parseBuildLibrary,
 } from "../../shared/builds/parse-library.js";
-import { writeAtomicJson, writeAtomicJsonExclusive } from "./atomic-file.js";
-import { quarantineCorruptDocument } from "./corrupt-document.js";
+import { writeAtomicJson } from "./atomic-file.js";
+import { readJsonDocument, setAside } from "./json-document.js";
 
 /** Owner-only: a build library is a player's own work, not shared state. */
 const LIBRARY_MODE = 0o600;
@@ -50,39 +49,14 @@ export async function loadBuildLibrary(
   path: string,
   onRecovered?: (backupPath: string) => void | Promise<void>,
 ): Promise<BuildLibrary> {
-  let text: string;
-  try {
-    text = await readFile(path, "utf8");
-  } catch (e) {
-    const err = e as NodeJS.ErrnoException;
-    if (err.code === "ENOENT") return EMPTY_LIBRARY;
-    throw e;
-  }
-  let raw: unknown;
-  try {
-    raw = JSON.parse(text);
-  } catch {
-    return recoverCorruptLibrary(path, onRecovered);
-  }
-  try {
-    return parseBuildLibrary(raw);
-  } catch {
-    return recoverCorruptLibrary(path, onRecovered);
-  }
-}
-
-/**
- * Move the unreadable file aside and start empty. The rename is what makes this
- * survivable: an empty library is not a default, it is the player's collection
- * missing, and the backup is the only copy left.
- */
-async function recoverCorruptLibrary(
-  path: string,
-  onRecovered: ((backupPath: string) => void | Promise<void>) | undefined,
-): Promise<BuildLibrary> {
-  const backupPath = await quarantineCorruptDocument(path);
-  if (backupPath) await onRecovered?.(backupPath);
-  return EMPTY_LIBRARY;
+  // The rename is what makes starting empty survivable: an empty library is not
+  // a default, it is the player's collection missing, and the backup is the
+  // only copy left.
+  return readJsonDocument(path, {
+    parse: parseBuildLibrary,
+    empty: EMPTY_LIBRARY,
+    damaged: setAside(path, EMPTY_LIBRARY, onRecovered),
+  });
 }
 
 /**
@@ -98,23 +72,4 @@ export async function saveBuildLibrary(
   const cleaned = parseBuildLibrary(value);
   await writeAtomicJson(path, cleaned, LIBRARY_MODE);
   return cleaned;
-}
-
-/** First-account import: publish a complete library without replacing recovery data. */
-export async function saveBuildLibraryExclusive(
-  path: string,
-  value: BuildLibrary,
-): Promise<BuildLibrary> {
-  const cleaned = parseBuildLibrary(value);
-  await writeAtomicJsonExclusive(path, cleaned, LIBRARY_MODE);
-  return cleaned;
-}
-
-/** Every build id a slot points at. The renderer's "used in N teams" runs on this. */
-export function referencedBuildIds(library: BuildLibrary): ReadonlySet<BuildId> {
-  const used = new Set<BuildId>();
-  for (const team of library.teams) {
-    for (const slot of team.slots) if (slot.build !== null) used.add(slot.build);
-  }
-  return used;
 }

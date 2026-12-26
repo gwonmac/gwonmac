@@ -24,7 +24,8 @@ import { featureLinks, hubLinks, onLinksChange, provideLink } from '../../../ren
 // eslint-disable-next-line no-restricted-imports
 import { whispersLink } from '../../../features/whispers/renderer/link';
 // eslint-disable-next-line no-restricted-imports
-import { whisperWindowPlacement } from '../../../features/whispers/renderer/window-placement';
+import { settingPlacement } from '../../../renderer/setting-placement';
+import { parseFloatingWindowPlacement } from '../../../shared/ui/window-placement';
 import { mountHubView } from './hub/embedded';
 // eslint-disable-next-line no-restricted-imports
 import { installSurfaceController } from '../../../renderer/surface-controller';
@@ -57,7 +58,7 @@ import { windowPart } from '../../../renderer/window-part';
 import buildLibraryWindow from '../../../features/build-library/renderer/window';
 // eslint-disable-next-line no-restricted-imports
 import tradeChatWindow from '../../../features/trade-chat/renderer/window';
-import { createDemoTradeHost } from './trade-host';
+import { createDemoTradeHost } from './demo-trade-host';
 import { mountTradeChat } from './trade-mount';
 import { createHubGameFixture } from './hub-game-fixture';
 import { mountToolsApp } from './mount';
@@ -66,7 +67,7 @@ import { createWhisperSession } from '../../../shared/whisper-session';
 import { watch } from 'vue';
 import { createHubTravel } from '../../../features/travel/ui/hub-travel';
 import { progressFixture } from './progress-fixture';
-import { createDemoTravelHost } from '../../../features/travel/ui/travel-host';
+import { createDemoTravelHost } from './demo-travel-host';
 import { travelDestination } from '../../../shared/travel';
 import { estimateMarketRates } from '../../../shared/market-rates';
 import type { RendererSettingsPatch } from '../../../shared/contracts';
@@ -302,7 +303,7 @@ export function mountHubFixture(target: HTMLElement) {
     listener(settings); const changed = () => listener(settings);
     window.addEventListener('gw:tools-settings', changed); return () => window.removeEventListener('gw:tools-settings', changed);
   } };
-  mountWhispers(messenger, { session, toggle: toggleWhispers, placement: whisperWindowPlacement(settingsBlock), iconPlacement: {
+  mountWhispers(messenger, { session, toggle: toggleWhispers, placement: settingPlacement({ key: 'whispersWindowPosition', storedKey: 'gwonmac.whispers-window-placement', parse: parseFloatingWindowPlacement, settings: settingsBlock }), iconPlacement: {
     subscribe: listener => { listener(iconPosition); return () => {}; }, save: position => { iconPosition = position; } } });
   // Whispers' link, as its companion part provides it; every name Trade opens is recorded for the specs.
   const link = whispersLink(session, toggleWhispers);
