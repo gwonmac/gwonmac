@@ -5,7 +5,9 @@
 // declarations whose values are literals: strings, numbers, booleans, null,
 // arrays, objects, `Object.freeze(...)`, `as const`, and the names of earlier
 // constants in the same file. Each file is self-contained, so editing or
-// deleting one generation never changes another one's facts.
+// deleting one generation never changes another one's facts. The one exception
+// says so itself: a rebuild names the generation whose facts it has
+// (`relinkOf`), and a correction there is meant for both.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";

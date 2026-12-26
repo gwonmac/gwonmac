@@ -651,13 +651,13 @@ const BUILD: KnownEnhancementBuild = Object.freeze({
   }),
   nativeHudRendering: Object.freeze({
     functionBodies: Object.freeze([
-      Object.freeze([13173, "78097eeffeda60e8515e4165d071541ec4dbdbe55065a7b243ba4f5d910a58b2"] as const),
-      Object.freeze([13136, "4551e1ad9a08c2e1e81337ccf3b59c4a2654fbabac9389c317300d9a3f5a6d88"] as const),
+      Object.freeze([13133, "78097eeffeda60e8515e4165d071541ec4dbdbe55065a7b243ba4f5d910a58b2"] as const),
+      Object.freeze([13096, "4551e1ad9a08c2e1e81337ccf3b59c4a2654fbabac9389c317300d9a3f5a6d88"] as const),
       Object.freeze([6584, "498a580fe1f2863df8c929ecbff1e8f864ed96ff53f7b18b803ae84dfb2545a7"] as const),
       Object.freeze([6450, "643f6733c8a74d823848b179fe61383cb9706e5f5181d1d016c48e64831648a0"] as const),
       Object.freeze([6598, "91f5cf516b125fd6181e4e003e4b6d7acc841c37052438bf9d213ff71e27bf87"] as const),
       Object.freeze([6585, "4d9928f3e8c33a8b056fb4788f987afb22e7699cc4dd331fdd95f2e43b7965b9"] as const),
-      Object.freeze([14076, "0974bc46436ed9ea7c2d7c18f8c0b8a23dba3ff7e8d22c0ad61f21f27acd7948"] as const),
+      Object.freeze([14036, "0974bc46436ed9ea7c2d7c18f8c0b8a23dba3ff7e8d22c0ad61f21f27acd7948"] as const),
       Object.freeze([1554, "06c86f4e20b8c3713eaed0f50ab36aeedef50a7539649dbdfe2628a3ab5554ff"] as const),
       Object.freeze([1572, "0d881eec84eb2b448d3369ceb3f3225398bdd4ddfbd4f94f282422f24ed956fe"] as const),
       Object.freeze([6446, "f0d0f6091ea4b8749c00cf2973a0b8911a49993b0afe79182952b7d3cca715f7"] as const),
