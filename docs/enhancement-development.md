@@ -348,6 +348,28 @@ when behavior becomes current, otherwise the pull request or issue. Keep
 generated analysis and private traces out of tracked source. A decompilation or
 matching assertion is candidate evidence; neither proves live behavior.
 
+### Add a value to an existing snapshot
+
+A new value of a kind the kernel already reads needs these places, in this order.
+`pnpm check` fails until they agree.
+
+1. **Prove where it is.** The locator in `app/client/certification/` finds the offset, and the
+   client record carries it ([recertify](recertify.md)).
+2. **Name it once per side.** Append the word to `ENHANCEMENT_CONFIG_FIELDS`
+   ([enhancement-config.ts](../app/shared/enhancement-config.ts)) under its owner, and the same
+   name in snake case to `Layout` ([abi.rs](../kernels/companion/abi.rs)), in the same position.
+   Types, word counts and activation derive from the list.
+3. **Publish it.** Write it into the snapshot struct in `kernels/companion/`, and raise the ABI
+   when the struct's layout changes.
+4. **Read it.** Decode it in `app/renderer/companion-*-snapshot.ts` and expose it on its
+   [building block](../app/renderer/game-blocks.ts).
+
+A new polled region also needs one `createCompanionRegionInstallation` and one
+`regionSubstrate` call in
+[tools-companion-substrates.ts](../app/renderer/tools-companion-substrates.ts), which own its
+memory, feature bit, feed and demand. Any change to the config words, the kernel ABI or the
+transform changes the pinned output hashes.
+
 ## Internal feature extension contract
 
 Tools has a compile-time extension contract. It is plugin-shaped for

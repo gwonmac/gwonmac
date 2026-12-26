@@ -206,28 +206,11 @@ export function recordRendererMetrics(
     const fingerprint = event.fingerprint
       ? asRendererFingerprint(event.fingerprint)
       : null;
-    switch (event.name) {
-      case "renderer.windowError":
-      case "renderer.unhandledRejection":
-      case "graphics.contextLost":
-      case "graphics.contextRestored":
-      case "graphics.presentationFailed":
-      case "client.glueLoadFailed":
-      case "filesystem.persistenceFailed":
-      case "audio.resumeFailed":
-      case "pointerLock.failed":
-      case "snapshot.readFailed":
-      case "snapshot.cacheFailed":
-      case "graphics.programCacheSaturated":
-      case "clipboard.copied":
-      case "clipboard.writeFailed":
-        recordEvent(
-          { k: event.name, fingerprint },
-          { timestampUs: Math.round(event.timestampUs) },
-          ownerId,
-        );
-        break;
-    }
+    recordEvent(
+      { k: event.name, fingerprint },
+      { timestampUs: Math.round(event.timestampUs) },
+      ownerId,
+    );
   }
   for (const { name } of RENDERER_HISTOGRAMS) {
     recorder.mergeHistogram(
