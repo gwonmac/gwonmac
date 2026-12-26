@@ -2,6 +2,17 @@
   "version": 1,
   "stories": [
     {
+      "id": "gwonmac-1-0-0-beta-2",
+      "source": "launcher",
+      "channel": "beta",
+      "title": "GWonMac 1.0.0-beta.2",
+      "summary": "Try the new GWonMac before 1.0.0, with a new launcher for all your accounts, one search for everything in the game, and Features you turn on one by one. There is no way back to the 2026 app afterwards.",
+      "publishedAt": "2026-12-26T12:00:00Z",
+      "featured": false,
+      "url": "/blog/gwonmac-1-0-0-beta-2",
+      "body": "Try the new GWonMac before 1.0.0, with a new launcher for all your accounts, one search for everything in the game, and Features you turn on one by one. There is no way back to the 2026 app afterwards.\n\n- **Launcher:** Start one account, or several together. Your current account, login, builds, and settings come with you.\n- **Hub:** Press <kbd>⌘</kbd> <kbd>R</kbd> in the game to find characters, travel destinations, builds, people, and settings.\n- **Features:** Every extra has its own switch in :setting[Features]{to=\"features\"}. Turn off :setting[Use Features]{to=\"features/gwonmacTools\"} to play the official game without additions.\n\n## Notes\n\n- **Install:** Download it from the release page below and install it over your current app.\n- **No way back:** After the first start, the 2026 app can no longer use the same data. Install it only if you want to stay on the test builds until 1.0.0.\n- **Updates:** A test build does not update to the next one by itself. We announce each one on Discord.\n- **Problems:** Open **Help → Report a problem**, or tell us on Discord.\n\n[Technical release record](https://github.com/gwonmac/gwonmac/releases/tag/v1.0.0-beta.2){target=\"_blank\"}"
+    },
+    {
       "id": "gwonmac-2026-11-0",
       "source": "launcher",
       "channel": "stable",
