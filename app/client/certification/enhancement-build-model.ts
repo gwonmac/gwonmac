@@ -23,6 +23,7 @@ import {
   intersectEnhancementCapabilities,
   type EnhancementCapabilityProfile,
   type EnhancementCapabilities,
+  type EnhancementCapability,
 } from "../../shared/enhancement-contracts.js";
 import {
   ENHANCEMENT_CONFIG_FIELDS,
@@ -687,7 +688,12 @@ export interface KnownEnhancementBuild {
   }>;
 }
 
-export function supportedEnhancementCapabilities(
+/**
+ * The one place that says which facts each capability needs. The verifier, the
+ * process boundary and the reviewed records ask it; none keeps its own list.
+ * Which capabilities need each other is `supportedEnhancementCapabilities`.
+ */
+export function provedEnhancementCapabilities(
   build: KnownEnhancementBuild,
 ): EnhancementCapabilities {
   const playRegionObservation = build.playRegionObservation !== undefined;
@@ -702,7 +708,7 @@ export function supportedEnhancementCapabilities(
     && gameThread && build.travelAction !== undefined;
   const xunlaiAction = observationBase && build.uiDispatcher !== undefined
     && gameThread && build.xunlaiAction?.accessProof !== undefined;
-  const located: EnhancementCapabilities = Object.freeze({
+  return Object.freeze({
     nativeCursor: build.cursorEvent !== undefined,
     targetObservation,
     partyObservation,
@@ -739,9 +745,41 @@ export function supportedEnhancementCapabilities(
     progressObservation: playRegionObservation && observationBase
       && build.progressObservation !== undefined,
   });
-  // Evidence locators decide only what they proved. The shared registry owns
-  // every dependency and closes the available set in one canonical place.
-  return intersectEnhancementCapabilities(located, located);
+}
+
+/**
+ * The capabilities `build` can switch on. Evidence locators decide only what
+ * they proved. The shared registry owns every dependency and closes the
+ * available set in one canonical place.
+ */
+export function supportedEnhancementCapabilities(
+  build: KnownEnhancementBuild,
+): EnhancementCapabilities {
+  const proved = provedEnhancementCapabilities(build);
+  return intersectEnhancementCapabilities(proved, proved);
+}
+
+/** The capability a fact proves alone, or null for a fact that capabilities share. */
+function capabilityOfFact(fact: string): EnhancementCapability | null {
+  if (fact === "cursorEvent") return "nativeCursor";
+  return ENHANCEMENT_CAPABILITY_FIELDS.find((capability) => capability === fact) ?? null;
+}
+
+/**
+ * True when the build carries a fact it cannot use: a capability's own fact
+ * without everything that capability needs, or an observation layout without
+ * the layout it is read through. Chat aliases only name Travel and Xunlai, so
+ * without both they are off, but their proved parser may stay in the build.
+ */
+export function hasUnsupportedFacts(build: KnownEnhancementBuild): boolean {
+  const supported = supportedEnhancementCapabilities(build);
+  return (build.observationBase !== undefined && build.playRegionObservation === undefined)
+    || (build.playerSkillbarObservation !== undefined && build.observationBase === undefined)
+    || Object.entries(build).some(([fact, value]) => {
+      const capability = value === undefined ? null : capabilityOfFact(fact);
+      return capability !== null && !supported[capability]
+        && !(capability === "chatAliases" && provedEnhancementCapabilities(build).chatAliases);
+    });
 }
 
 export function enhancementProfilesForBuild(
@@ -803,81 +841,11 @@ export function hasValidEnhancementProfileHashes(
   const storageAccessReaderIndices = storageReaders === undefined
     ? null
     : new Set(Object.values(storageReaders).map(({ functionIndex }) => functionIndex));
-  const hasPlayRegion = build.playRegionObservation !== undefined;
-  const hasPlayerSkillbar = build.playerSkillbarObservation !== undefined;
-  const hasObservation = build.observationBase !== undefined
-    || build.playerSkillbarObservation !== undefined
-    || build.targetObservation !== undefined
-    || build.partyObservation !== undefined
-    || build.skillCooldownObservation !== undefined
-    || build.playerEffectObservation !== undefined
-    || build.effectIconGeometry !== undefined
-    || build.xunlaiAction !== undefined;
-  if (hasObservation && build.observationBase === undefined) {
-    return false;
-  }
-  if (hasObservation && !hasPlayRegion) return false;
-  if (build.partyObservation !== undefined && !hasPlayerSkillbar) return false;
-  if (build.skillCooldownObservation !== undefined && !hasPlayerSkillbar) return false;
-  if (build.playerEffectObservation !== undefined && build.uiDispatcher === undefined) {
-    return false;
-  }
-  if (build.effectIconGeometry !== undefined && !hasPlayRegion) return false;
-  if (build.partyObservation !== undefined && build.uiDispatcher === undefined) {
-    return false;
-  }
-  if (
-    build.teamApply !== undefined
-    && (
-      build.observationBase === undefined
-      || build.uiDispatcher === undefined
-      || build.partyObservation === undefined
-      || build.gameThread === undefined
-    )
-  ) {
-    return false;
-  }
-  if (
-    build.xunlaiAction !== undefined
-    && (
-      build.observationBase === undefined
-      || build.uiDispatcher === undefined
-      || build.gameThread === undefined
-      || storageAccessReaderIndices?.size !== 3
-    )
-  ) {
-    return false;
-  }
-  if (
-    build.travelAction !== undefined
-    && (build.uiDispatcher === undefined || build.gameThread === undefined)
-  ) return false;
-  if (
-    build.chatAliases !== undefined
-    && build.uiDispatcher === undefined
-  ) return false;
-  if (
-    build.chatFiltering !== undefined
-    && (build.observationBase === undefined || build.uiDispatcher === undefined)
-  ) return false;
-  if (
-    build.chatPrint !== undefined
-    && (build.chatFiltering === undefined || build.gameThread === undefined)
-  ) return false;
-  if (
-    build.quickItemMove !== undefined
-    && (
-      build.playRegionObservation === undefined
-      || build.preGameControls === undefined
-      || build.uiDispatcher === undefined
-      || build.gameThread === undefined
-    )
-  ) return false;
+  if (build.xunlaiAction !== undefined && storageAccessReaderIndices?.size !== 3) return false;
+  if (hasUnsupportedFacts(build)) return false;
   if (build.skillSlotGeometry !== undefined && build.skillSlotGeometry.labelAddress === 0) {
     return false;
   }
-  if (build.nativeHudRendering !== undefined
-    && build.skillSlotGeometry === undefined && build.effectIconGeometry === undefined) return false;
   const actual = Object.entries(build.outputSha256);
   if (actual.length === 0) return false;
   const supported = supportedEnhancementCapabilities(build);

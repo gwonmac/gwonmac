@@ -865,7 +865,7 @@ export function locateAutomaticLocalActions(
     if (!tick || !functionMatchesRole(module, tick.functionIndex, CLIENT_TICK_ROLE)) {
       return null;
     }
-    const locations: AutomaticLocalActionsLocation[] = [];
+    const found: AutomaticLocalActionsLocation[] = [];
     for (const baseline of baselines) {
       const expectedUi = baseline.uiDispatcher;
       const party = baseline.partyObservation;
@@ -1127,16 +1127,16 @@ export function locateAutomaticLocalActions(
       const teamApply = partyObservation && gameThread
         ? isolatedProof(() => deriveTeamApply(module, baseline, decoded))
         : null;
-      if (!travelAction && !xunlaiAction && !chatAliases && !chatFiltering
-        && !partyObservation) continue;
       const quickItemMove = deriveQuickItemMove(
         module,
         baseline,
         inputSha256,
         uiDispatcher,
       );
-      if (!travelAction && !xunlaiAction && !chatAliases && !partyObservation && !quickItemMove) continue;
-      locations.push(Object.freeze({
+      // The dispatcher and the drain count on their own: Character Switch,
+      // Resign and Whispers need them even when every action below refuses.
+      if (!uiDispatcher && !gameThread) continue;
+      found.push(Object.freeze({
         baseline,
         hookFunction: tick.functionIndex,
         hookBodySha256: tick.bodySha256,
@@ -1144,7 +1144,7 @@ export function locateAutomaticLocalActions(
           ? observationLayout
           : null,
         uiDispatcher,
-        gameThread: travelAction || xunlaiAction || teamApply ? gameThread : null,
+        gameThread,
         travelAction,
         xunlaiAction,
         chatAliases,
@@ -1154,6 +1154,11 @@ export function locateAutomaticLocalActions(
         quickItemMove,
       }));
     }
+    // A record that proves an action outranks one that proves only the shared
+    // dispatcher or drain, so the latter can never put the former in doubt.
+    const acting = found.filter((location) => location.travelAction || location.xunlaiAction
+      || location.chatAliases || location.chatFiltering || location.partyObservation);
+    const locations = acting.length > 0 ? acting : found;
     if (locations.length === 0) return null;
     const first = locations[0]!;
     if (!locations.every(location => location.hookFunction === first.hookFunction

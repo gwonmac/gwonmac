@@ -20,6 +20,7 @@ import {
   type EnhancementCapabilities,
 } from "../../shared/enhancement-contracts.js";
 import {
+  hasUnsupportedFacts,
   supportedEnhancementCapabilities,
   type KnownEnhancementBuild,
 } from "./enhancement-builds.js";
@@ -134,109 +135,14 @@ function featureFailuresFromVerdicts(
     verdicts as unknown as Readonly<Record<string, unknown>>,
     ENHANCEMENT_CAPABILITY_FIELDS,
   )) return null;
-  const nativeCursor = refusalForFeature("nativeCursor", verdicts.nativeCursor);
-  const playRegionObservation = refusalForFeature(
-    "playRegionObservation",
-    verdicts.playRegionObservation,
-  );
-  const targetObservation = refusalForFeature(
-    "targetObservation",
-    verdicts.targetObservation,
-  );
-  const partyObservation = refusalForFeature(
-    "partyObservation",
-    verdicts.partyObservation,
-  );
-  const teamApply = refusalForFeature("teamApply", verdicts.teamApply);
-  const travelAction = refusalForFeature("travelAction", verdicts.travelAction);
-  const xunlaiAction = refusalForFeature("xunlaiAction", verdicts.xunlaiAction);
-  const alcoholObservation = refusalForFeature("alcoholObservation", verdicts.alcoholObservation);
-  const whisperChat = refusalForFeature("whisperChat", verdicts.whisperChat);
-  const resignAction = refusalForFeature("resignAction", verdicts.resignAction);
-  const chatPrint = refusalForFeature("chatPrint", verdicts.chatPrint);
-  const progressObservation = refusalForFeature("progressObservation", verdicts.progressObservation);
-  const chatAliases = refusalForFeature("chatAliases", verdicts.chatAliases);
-  const chatFiltering = refusalForFeature(
-    "chatFiltering",
-    verdicts.chatFiltering,
-  );
-  const skillSlotGeometry = refusalForFeature(
-    "skillSlotGeometry",
-    verdicts.skillSlotGeometry,
-  );
-  const skillCooldownObservation = refusalForFeature(
-    "skillCooldownObservation",
-    verdicts.skillCooldownObservation,
-  );
-  const preGameControls = refusalForFeature(
-    "preGameControls",
-    verdicts.preGameControls,
-  );
-  const characterSwitchAction = refusalForFeature(
-    "characterSwitchAction",
-    verdicts.characterSwitchAction,
-  );
-  const quickItemMove = refusalForFeature(
-    "quickItemMove",
-    verdicts.quickItemMove,
-  );
-  const playerEffectObservation = refusalForFeature(
-    "playerEffectObservation",
-    verdicts.playerEffectObservation,
-  );
-  const nativeHudRendering = refusalForFeature("nativeHudRendering", verdicts.nativeHudRendering);
-  const effectIconGeometry = refusalForFeature(
-    "effectIconGeometry",
-    verdicts.effectIconGeometry,
-  );
-  if (
-    nativeCursor === null
-    || playRegionObservation === null
-    || targetObservation === null
-    || partyObservation === null
-    || teamApply === null
-    || travelAction === null
-    || xunlaiAction === null
-    || chatAliases === null
-    || chatFiltering === null
-    || skillSlotGeometry === null
-    || skillCooldownObservation === null
-    || preGameControls === null
-    || characterSwitchAction === null
-    || quickItemMove === null
-    || playerEffectObservation === null
-    || effectIconGeometry === null
-    || alcoholObservation === null
-    || nativeHudRendering === null
-    || whisperChat === null
-    || resignAction === null
-    || chatPrint === null
-    || progressObservation === null
-  ) return null;
-  return Object.freeze({
-    ...(nativeCursor ? { nativeCursor } : {}),
-    ...(playRegionObservation ? { playRegionObservation } : {}),
-    ...(targetObservation ? { targetObservation } : {}),
-    ...(partyObservation ? { partyObservation } : {}),
-    ...(teamApply ? { teamApply } : {}),
-    ...(travelAction ? { travelAction } : {}),
-    ...(xunlaiAction ? { xunlaiAction } : {}),
-    ...(chatAliases ? { chatAliases } : {}),
-    ...(chatFiltering ? { chatFiltering } : {}),
-    ...(skillSlotGeometry ? { skillSlotGeometry } : {}),
-    ...(skillCooldownObservation ? { skillCooldownObservation } : {}),
-    ...(preGameControls ? { preGameControls } : {}),
-    ...(characterSwitchAction ? { characterSwitchAction } : {}),
-    ...(quickItemMove ? { quickItemMove } : {}),
-    ...(playerEffectObservation ? { playerEffectObservation } : {}),
-    ...(effectIconGeometry ? { effectIconGeometry } : {}),
-    ...(nativeHudRendering ? { nativeHudRendering } : {}),
-    ...(whisperChat ? { whisperChat } : {}),
-    ...(alcoholObservation ? { alcoholObservation } : {}),
-    ...(resignAction ? { resignAction } : {}),
-    ...(chatPrint ? { chatPrint } : {}),
-    ...(progressObservation ? { progressObservation } : {}),
-  });
+  const failures: Partial<Record<LocalClientFeature, LocalFeatureFailure<LocalClientFeature>>> = {};
+  for (const feature of ENHANCEMENT_CAPABILITY_FIELDS) {
+    const refusal = refusalForFeature(feature, verdicts[feature]);
+    if (refusal === null) return null;
+    if (refusal !== undefined) failures[feature] = refusal;
+  }
+  // Each refusal was checked against its own feature's invariants above.
+  return Object.freeze(failures) as LocalFeatureFailures;
 }
 
 function isTemplateSaveBuild(
@@ -312,59 +218,12 @@ function isAutomaticSemanticBuild(
     || !isIndex(build.tableSlot)
     || !isDigest(build.hookBodySha256)
   ) return false;
-  // Fact dependencies the transform relies on; each fact's own evidence is the
-  // shared acceptance rule's job.
-  if (build.whisperChat !== undefined && (build.gameThread === undefined
-    || build.uiDispatcher === undefined || build.chatFiltering === undefined)) return false;
-  if (build.resignAction !== undefined && (
-    !build.playRegionObservation || !build.gameThread
-  )) return false;
-  if (build.chatPrint !== undefined && (build.gameThread === undefined
-    || build.chatFiltering === undefined)) return false;
-  if (build.progressObservation !== undefined && (
-    !build.playRegionObservation || !build.observationBase
-  )) return false;
-  const hasCursor = build.cursorEvent !== undefined;
-  const hasPlayRegion = build.playRegionObservation !== undefined;
-  const hasObservation = build.observationBase !== undefined;
-  const hasTarget = build.targetObservation !== undefined;
-  const hasTravel = build.travelAction !== undefined;
-  const hasXunlai = build.xunlaiAction !== undefined;
-  const hasAliases = build.chatAliases !== undefined;
-  const hasChatFiltering = build.chatFiltering !== undefined;
-  const hasParty = build.partyObservation !== undefined;
-  const hasTeam = build.teamApply !== undefined;
-  const hasSkillSlotGeometry = build.skillSlotGeometry !== undefined;
-  const hasPlayerSkillbar = build.playerSkillbarObservation !== undefined;
-  const hasSkillCooldown = build.skillCooldownObservation !== undefined;
-  const hasPreGameControls = build.preGameControls !== undefined;
-  const hasPlayerEffects = build.playerEffectObservation !== undefined;
-  const hasEffectIcons = build.effectIconGeometry !== undefined;
-  if (!hasCursor && !hasPlayRegion && !hasObservation && !hasTarget
-    && !hasTravel && !hasXunlai && !hasAliases && !hasChatFiltering
-    && !hasParty && !hasTeam && !hasSkillSlotGeometry
-    && !hasPlayerSkillbar && !hasSkillCooldown && !hasPreGameControls
-    && !hasPlayerEffects && !hasEffectIcons) {
-    return false;
-  }
+  // What the transform relies on; each fact's own evidence is the shared
+  // acceptance rule's job.
   if (
     Object.keys(build.outputSha256).length === 0
     || !Object.values(build.outputSha256).every(isDigest)
-    || (hasTarget && !hasObservation)
-    || (hasTravel && !hasObservation)
-    || (hasXunlai && !hasObservation)
-    || (hasPlayerSkillbar && !hasObservation)
-    || (hasParty && (!hasObservation || !hasPlayerSkillbar
-      || build.uiDispatcher === undefined))
-    || (hasSkillCooldown && (!hasObservation || !hasPlayerSkillbar))
-    || (hasPlayerEffects && (!hasObservation || !hasPlayRegion
-      || build.uiDispatcher === undefined))
-    || (hasEffectIcons && (!hasPlayRegion || !hasPlayerEffects))
-    || (hasTeam && (!hasParty || build.gameThread === undefined))
-    || ((hasTravel || hasXunlai) && build.gameThread === undefined)
-    || ((hasTravel || hasXunlai || hasAliases) && build.uiDispatcher === undefined)
-    || (hasChatFiltering
-      && (!hasObservation || build.uiDispatcher === undefined))
+    || hasUnsupportedFacts(build as KnownEnhancementBuild)
   ) return false;
   const supported = supportedEnhancementCapabilities(build as KnownEnhancementBuild);
   const effective = intersectEnhancementCapabilities(

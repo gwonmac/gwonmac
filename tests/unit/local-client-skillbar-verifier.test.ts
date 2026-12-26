@@ -3,7 +3,6 @@ import test from "node:test";
 import { ENHANCEMENT_BUILDS } from "../../app/client/certification/enhancement-builds.js";
 import {
   diagnoseLocalSkillbarFailures,
-  localSkillbarBuildFragment,
   type LocalSkillbarProofs,
 } from "../../app/client/certification/local-client-skillbar-verifier.js";
 
@@ -19,8 +18,6 @@ function proofs(
     cooldownObservationLayout: build.observationBase!.layout,
     geometry: build.skillSlotGeometry!,
     cooldown: build.skillCooldownObservation!,
-    includeGeometry: true,
-    includeCooldown: true,
     needsStructuralEvidence: false,
     ...overrides,
   });
@@ -36,7 +33,6 @@ test("skillbar diagnostics preserve feature-local failure precedence", () => {
     cooldownObservationLayout: null,
     playerSkillbar: null,
     cooldown: null,
-    includeCooldown: false,
     needsStructuralEvidence: true,
   }), noSharedFailures);
   assert.deepEqual(missingObservation.skillCooldownObservation, {
@@ -47,7 +43,6 @@ test("skillbar diagnostics preserve feature-local failure precedence", () => {
   const ambiguousPlayerBar = diagnoseLocalSkillbarFailures(proofs({
     playerSkillbar: null,
     cooldown: null,
-    includeCooldown: false,
     needsStructuralEvidence: true,
     ambiguousPlayerSkillbarCandidates: 2,
   }), noSharedFailures);
@@ -59,7 +54,6 @@ test("skillbar diagnostics preserve feature-local failure precedence", () => {
 
   const missingReader = diagnoseLocalSkillbarFailures(proofs({
     cooldown: null,
-    includeCooldown: false,
     needsStructuralEvidence: true,
   }), noSharedFailures);
   assert.deepEqual(missingReader.skillCooldownObservation, {
@@ -72,8 +66,6 @@ test("shared module failures override skillbar-specific diagnostics", () => {
   const failures = diagnoseLocalSkillbarFailures(proofs({
     geometry: null,
     cooldown: null,
-    includeGeometry: false,
-    includeCooldown: false,
     needsStructuralEvidence: true,
   }), {
     skillSlotGeometry: {
@@ -95,68 +87,4 @@ test("shared module failures override skillbar-specific diagnostics", () => {
       invariant: "module.wasm-validation",
     },
   });
-});
-
-test("the build fragment keeps cooldown independent from Party UI authority", () => {
-  const fragment = localSkillbarBuildFragment(proofs(), false);
-  assert.ok(fragment);
-  assert.equal(
-    fragment.beforeTeam.playerSkillbarObservation,
-    build.playerSkillbarObservation,
-  );
-  assert.equal(fragment.afterTeam.skillSlotGeometry, build.skillSlotGeometry);
-  assert.equal(
-    fragment.afterTeam.skillCooldownObservation,
-    build.skillCooldownObservation,
-  );
-  assert.deepEqual(Object.keys({
-    partyObservation: build.partyObservation,
-    ...fragment.beforeTeam,
-    teamApply: build.teamApply,
-    ...fragment.afterTeam,
-  }), [
-    "partyObservation",
-    "playerSkillbarObservation",
-    "teamApply",
-    "skillSlotGeometry",
-    "skillCooldownObservation",
-  ]);
-
-  const partyOnly = localSkillbarBuildFragment(proofs({
-    requestedGeometry: false,
-    requestedCooldown: false,
-    geometry: null,
-    cooldownObservationLayout: null,
-    cooldown: null,
-    includeGeometry: false,
-    includeCooldown: false,
-  }), true);
-  assert.deepEqual(partyOnly, {
-    beforeTeam: {
-      playerSkillbarObservation: build.playerSkillbarObservation,
-    },
-    afterTeam: {},
-  });
-});
-
-test("the build fragment refuses inconsistent include flags", () => {
-  assert.equal(localSkillbarBuildFragment(proofs({
-    playerSkillbar: null,
-  }), false), null);
-  assert.equal(localSkillbarBuildFragment(proofs({
-    geometry: null,
-  }), false), null);
-  assert.equal(localSkillbarBuildFragment(proofs({
-    cooldown: null,
-  }), false), null);
-  assert.equal(localSkillbarBuildFragment(proofs({
-    requestedGeometry: false,
-    requestedCooldown: false,
-    playerSkillbar: null,
-    cooldownObservationLayout: null,
-    geometry: null,
-    cooldown: null,
-    includeGeometry: false,
-    includeCooldown: false,
-  }), true), null);
 });
