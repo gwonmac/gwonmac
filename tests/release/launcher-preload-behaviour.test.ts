@@ -68,6 +68,7 @@ test("the built launcher preload exposes every launcher command and nothing else
   await api.profiles.cancelQueued([id]);
   await api.profiles.archive(id);
   await api.profiles.restore(id);
+  await api.profiles.resetGameStorage(id);
   await api.profiles.delete(id);
   await api.experience.completeSetup({ enableTools: false });
   await api.experience.dismissMigrationNotice();
