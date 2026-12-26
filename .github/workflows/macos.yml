@@ -2,9 +2,12 @@
 # release tests, the Electron suite, the @macos Hub specs, and the ad-hoc
 # package. Not a required check. It runs by hand, and on pushes to main and PRs
 # that change what it tests (the `paths` below, shared by both, so a docs-only
-# commit does not start five Macs). PRs run the Electron tests
-# tagged @journey; main and manual runs run the whole suite in shards. A red
-# main is fixed forward.
+# commit does not start a Mac). PRs run the Electron tests tagged @journey; main
+# and manual runs run the whole suite. A red main is fixed forward.
+#
+# One job, one build, one Mac: GitHub drops a job that waits too long for a free
+# Mac, and that was the cause of every failure while a run needed five. A run
+# still dropped that way starts again by itself (macos-retry.yml).
 name: macOS
 
 on:
@@ -57,13 +60,22 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           rust: "true"
-      - run: pnpm build
+      - id: build
+        run: pnpm build
       - run: node scripts/kernels.mjs verify
       - name: Integration and release tests
         run: node --import ./scripts/ts-hook.mjs --test --test-timeout=60000 tests/integration/*.ts tests/release/*.ts
-      - run: pnpm exec playwright install chromium
+      # The later suites still report when an earlier one fails.
+      - name: Electron tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          TESTS: ${{ github.event_name == 'pull_request' && '@journey' || '.' }}
+        run: pnpm test:electron --grep="$TESTS"
       - name: Hub specs that need macOS
-        run: pnpm --filter @gwonmac/tools-ui test:e2e --grep @macos
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          pnpm exec playwright install chromium
+          pnpm --filter @gwonmac/tools-ui test:e2e --grep @macos
       - name: Package ad hoc and smoke-test the app
         run: |
           node scripts/clean-output.mjs
@@ -75,39 +87,6 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos-${{ github.run_attempt }}
-          path: test-results
-          if-no-files-found: ignore
-          retention-days: 7
-
-  # A PR runs the tests tagged @journey (the paths every player takes) on one
-  # Mac. Main and manual runs split the whole suite over four Macs.
-  electron:
-    runs-on: macos-15
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: ${{ fromJSON(github.event_name == 'pull_request' && '[1]' || '[1, 2, 3, 4]') }}
-    env:
-      SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-        with:
-          rust: "true"
-      - run: pnpm build
-      - name: Electron tests
-        run: |
-          args=(--shard="$SHARD")
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then args+=(--grep=@journey); fi
-          pnpm test:electron "${args[@]}"
-      - name: Upload failure evidence
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: electron-${{ github.run_attempt }}-${{ matrix.shard }}
           path: test-results
           if-no-files-found: ignore
           retention-days: 7
