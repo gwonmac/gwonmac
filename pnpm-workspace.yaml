@@ -14,7 +14,7 @@ minimumReleaseAgeStrict: true
 minimumReleaseAgeExclude:
   - "@lupinum/*"
 confirmModulesPurge: false
-blockExoticSubdeps: false
+blockExoticSubdeps: true
 # Only packages whose consumers still ask for an affected range are listed here.
 # Everything else gets its fixed version through the lockfile
 # (pnpm update -r --depth Infinity --no-save <name>).
