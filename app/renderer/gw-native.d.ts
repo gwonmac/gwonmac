@@ -238,7 +238,6 @@ declare global {
       valid: boolean;
       cssLength: number;
     }> | null;
-    readonly readout: Readonly<{ visible: boolean; line: string }> | null;
     readonly toolbox: ToolboxObservation | null;
     /** Minimal roster identity projection exposed only for developer evidence. */
     readonly party: Readonly<{

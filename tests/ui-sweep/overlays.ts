@@ -5,7 +5,7 @@
  */
 import { bindMemoryWarning } from "../../app/renderer/memory-warning.js";
 import { createCompassDock } from "../../app/features/cartography/renderer/compass-dock.js";
-import { createMapDockSections } from "../../app/features/cartography/renderer/map-dock-sections.js";
+import { createMapDockSections, type RouteDockStatus } from "../../app/features/cartography/renderer/map-dock-sections.js";
 import { DEFAULT_SETTINGS, type AppSettings } from "../../app/shared/settings/index.js";
 
 const GIB = 1024 ** 3;
@@ -53,20 +53,27 @@ const scenes: Record<string, () => Promise<void>> = {
     panel.update(0.5 * GIB, 2 * GIB);
     panel.open();
   },
-  async "compass-dock"() {
-    let settings: AppSettings = { ...DEFAULT_SETTINGS, cartographyGridEnabled: true, cartographyRouteEnabled: true, compassRangeIndicatorsEnabled: true };
-    const dock = createCompassDock({ parent: document.body, persist: async (patch) => (settings = { ...settings, ...patch }) });
-    const sections = createMapDockSections({ document, save: (patch) => dock.save(patch), preview: () => {} });
-    const size = Math.min(220, window.innerWidth * 0.18);
-    dock.update({
-      compass: { left: window.innerWidth - size - 12, top: 12, width: size, height: size },
-      settings,
-      accent: null,
-      sections: [sections.grid, sections.route, sections.ranges],
-    });
-    document.querySelector<HTMLButtonElement>(".compass-dock-trigger")?.click();
-  },
+  "compass-dock": () => compassDock({ words: ["Right-click the Mission Map or World Map to set a point."], ownPoint: false }),
+  "compass-dock-route": () => compassDock({
+    words: ["Leads to your point.", "Next area: The Eternal Grove.", "Your quest continues afterwards."], ownPoint: true,
+  }, { cartographyFollowQuestEnabled: true }),
 };
+
+/** The Compass dock open with every section, its route section in the given state. */
+async function compassDock(route: RouteDockStatus, changed: Partial<AppSettings> = {}) {
+  let settings: AppSettings = { ...DEFAULT_SETTINGS, cartographyGridEnabled: true, cartographyRouteEnabled: true, compassRangeIndicatorsEnabled: true, ...changed };
+  const dock = createCompassDock({ parent: document.body, persist: async (patch) => (settings = { ...settings, ...patch }) });
+  const sections = createMapDockSections({ document, save: (patch) => dock.save(patch), preview: () => {}, removePoint: () => {}, followQuest: () => {} });
+  sections.route.setRoute(route);
+  const size = Math.min(220, window.innerWidth * 0.18);
+  dock.update({
+    compass: { left: window.innerWidth - size - 12, top: 12, width: size, height: size },
+    settings,
+    accent: null,
+    sections: [sections.grid, sections.route, sections.ranges],
+  });
+  document.querySelector<HTMLButtonElement>(".compass-dock-trigger")?.click();
+}
 
 const scene = scenes[new URLSearchParams(location.search).get("state") ?? ""];
 if (!scene) throw new Error(`unknown scene; one of ${Object.keys(scenes).join(", ")}`);

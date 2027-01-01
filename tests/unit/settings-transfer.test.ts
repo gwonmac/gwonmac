@@ -8,7 +8,7 @@ import { settingsFromText, settingsToText } from "../../app/main/core/settings-t
 const mine: AppSettings = {
   ...DEFAULT_SETTINGS,
   gwonmacTools: true,
-  targetReadout: true,
+  quickItemMove: true,
   uiStyle: "obsidian",
   alcoholTimerPosition: { corner: "bottom-right", x: 12, y: 30, locked: true },
   lastUpdateCheckAt: 1_700_000_000_000,
@@ -27,7 +27,7 @@ function transfer(text: string) {
 
 test("copied settings come back as the same choices", () => {
   const { settings, launcherContent, skipped } = transfer(settingsToText(mine, content));
-  assert.equal(settings.targetReadout, true);
+  assert.equal(settings.quickItemMove, true);
   assert.equal(settings.uiStyle, "obsidian");
   assert.deepEqual(settings.alcoholTimerPosition, mine.alcoholTimerPosition);
   assert.deepEqual(launcherContent, content);
@@ -54,13 +54,13 @@ test("a name this build does not use is left out and reported, and the rest stil
   newer.launcherContent.someFutureChoice = true;
   const { settings, launcherContent, skipped } = transfer(JSON.stringify(newer));
   assert.deepEqual(skipped, ["someFutureSwitch", "launcherContent.someFutureChoice"]);
-  assert.equal(settings.targetReadout, true);
+  assert.equal(settings.quickItemMove, true);
   assert.deepEqual(launcherContent, content);
 });
 
 test("text that is not readable copied settings is refused whole, with the reason", () => {
   const malformedSetting = copied();
-  malformedSetting.settings.targetReadout = "yes";
+  malformedSetting.settings.quickItemMove = "yes";
   const malformedContent = copied();
   malformedContent.launcherContent.dailies = "no";
   const cases: readonly (readonly [string, string])[] = [

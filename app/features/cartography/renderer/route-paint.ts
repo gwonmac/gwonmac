@@ -1,14 +1,11 @@
 /**
- * Owns how the walking route looks on every Maps surface: one line with a dark
- * casing and a ring on the target, dashed to the player's own target and solid
- * to the active quest's marker. When the target cannot be reached, the line
- * ends on the nearest ground and a dotted line shows the rest of the way. The
- * Compass texture paints it through `paintRoute`; the Mission Map and World Map
- * compose the canvas of `createRouteLayer`.
+ * Owns how the walking route looks on every map surface: one yellow line with a dark casing.
+ * Solid is ground the player can walk; dotted is a direction only. A ring marks the player's own
+ * point, and a dot each exit on the way. The Compass texture paints it through `paintRoute`; the
+ * Mission Map and World Map compose the canvas of `createRouteLayer`.
  */
 import type { CartographyGridProjection } from "./cartography-grid-projection.js";
 import type { MapPainterImage } from "./native-map-graphics-layer.js";
-import type { RouteKind } from "./route-path.js";
 
 // Okabe-Ito yellow: apart from the Compass range colours (the rest of that
 // palette), the amber and orange exploration markers, and the cyan and magenta
@@ -19,56 +16,72 @@ export const ROUTE_CASING_COLOR = "#050709";
 
 /** What one surface draws, in continent map units, with the version that names it. */
 export type RouteDrawing = Readonly<{
-  kind: RouteKind;
   version: string;
-  /** x, y per corner from where the player is to where the line ends. */
-  points: Float32Array;
-  /** The point the route leads to. */
-  target: Readonly<{ x: number; y: number }>;
-  reached: boolean;
+  /** x, y per corner of the way the player can walk; empty without one. */
+  solid: Float32Array;
+  /** x, y per corner of the direction; empty without one. */
+  dotted: Float32Array;
+  /** The exits on the way. */
+  stops: readonly Readonly<{ x: number; y: number }>[];
+  /** The player's own point. */
+  ring: Readonly<{ x: number; y: number }> | null;
 }>;
 
 /** Map units to canvas pixels: x' = a·x + e, y' = d·y + f. */
 export type RouteTransform = Readonly<{ a: number; d: number; e: number; f: number }>;
 
+/** The line without its last part inside the circle, so it ends at the ring and not in it. */
+function outside(line: readonly (readonly [number, number])[], centre: readonly [number, number], radius: number): readonly (readonly [number, number])[] {
+  const away = ([x, y]: readonly [number, number]): number => Math.hypot(x - centre[0], y - centre[1]);
+  let count = line.length;
+  while (count > 0 && away(line[count - 1]!) < radius) count -= 1;
+  if (count === 0 || count === line.length) return line.slice(0, count);
+  let out = line[count - 1]!, inside = line[count]!;
+  for (let step = 0; step < 12; step += 1) {
+    const middle = [(out[0] + inside[0]) / 2, (out[1] + inside[1]) / 2] as const;
+    if (away(middle) < radius) inside = middle; else out = middle;
+  }
+  return [...line.slice(0, count), out];
+}
+
 /** Paints `drawing` with lines `width` canvas pixels wide. */
 export function paintRoute(context: CanvasRenderingContext2D, drawing: RouteDrawing, transform: RouteTransform, width: number): void {
-  const at = (x: number, y: number): [number, number] => [transform.a * x + transform.e, transform.d * y + transform.f];
-  const line = new Path2D();
-  for (let corner = 0; corner < drawing.points.length / 2; corner += 1) {
-    const [x, y] = at(drawing.points[corner * 2]!, drawing.points[corner * 2 + 1]!);
-    if (corner === 0) line.moveTo(x, y); else line.lineTo(x, y);
-  }
-  const lastX = drawing.points[drawing.points.length - 2] ?? drawing.target.x;
-  const lastY = drawing.points[drawing.points.length - 1] ?? drawing.target.y;
-  const [endX, endY] = at(lastX, lastY);
-  const [targetX, targetY] = at(drawing.target.x, drawing.target.y);
+  const at = ({ x, y }: Readonly<{ x: number; y: number }>): [number, number] => [transform.a * x + transform.e, transform.d * y + transform.f];
+  const ring = drawing.ring === null ? null : at(drawing.ring);
+  const radius = width * 3;
+  const path = (points: Float32Array): Path2D => {
+    const corners: [number, number][] = [];
+    for (let corner = 0; corner < points.length; corner += 2) corners.push(at({ x: points[corner]!, y: points[corner + 1]! }));
+    const line = new Path2D();
+    (ring === null ? corners : outside(corners, ring, radius)).forEach(([x, y], index) => {
+      if (index === 0) line.moveTo(x, y); else line.lineTo(x, y);
+    });
+    return line;
+  };
+  const solid = path(drawing.solid), dotted = path(drawing.dotted);
+  const dots = [width * 0.1, width * 2.4];
+  const circle = ([x, y]: readonly [number, number], size: number): void => { context.beginPath(); context.arc(x, y, size, 0, Math.PI * 2); };
   context.save();
   context.lineJoin = "round";
   context.lineCap = "round";
   // The casing runs under everything, so the yellow never meets the map art directly.
   context.strokeStyle = ROUTE_CASING_COLOR;
   context.lineWidth = width * 2;
-  context.stroke(line);
-  if (!drawing.reached) {
-    context.beginPath(); context.moveTo(endX, endY); context.lineTo(targetX, targetY);
-    context.lineWidth = width * 1.5; context.stroke();
-  }
-  context.beginPath(); context.arc(targetX, targetY, width * 3, 0, Math.PI * 2);
-  context.lineWidth = width * 2.5; context.stroke();
+  context.stroke(solid);
+  context.setLineDash(dots);
+  context.stroke(dotted);
+  context.setLineDash([]);
+  if (ring !== null) { circle(ring, radius); context.lineWidth = width * 2.5; context.stroke(); }
   context.strokeStyle = ROUTE_LINE_COLOR;
   context.lineWidth = width;
-  context.setLineDash(drawing.kind === "own" ? [width * 3, width * 2] : []);
-  context.stroke(line);
-  if (!drawing.reached) {
-    // The part the route cannot walk: dotted, so it reads as "no way through here".
-    context.setLineDash([width * 0.5, width * 2]);
-    context.lineWidth = width * 0.75;
-    context.beginPath(); context.moveTo(endX, endY); context.lineTo(targetX, targetY); context.stroke();
-  }
+  context.stroke(solid);
+  context.setLineDash(dots);
+  context.stroke(dotted);
   context.setLineDash([]);
-  context.lineWidth = width;
-  context.beginPath(); context.arc(targetX, targetY, width * 3, 0, Math.PI * 2); context.stroke();
+  if (ring !== null) { circle(ring, radius); context.stroke(); }
+  context.strokeStyle = ROUTE_CASING_COLOR;
+  context.fillStyle = ROUTE_LINE_COLOR;
+  for (const stop of drawing.stops) { circle(at(stop), width * 1.8); context.stroke(); context.fill(); }
   context.restore();
 }
 

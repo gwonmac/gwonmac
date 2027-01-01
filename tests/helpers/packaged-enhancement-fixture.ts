@@ -86,8 +86,8 @@ export interface HostModule {
   socket?: { connect?: unknown };
 }
 
-/** The probe `installTargetReadout` leaves on the page for later assertions. */
-export interface TargetReadoutFixture {
+/** The probe `installTargetObserver` leaves on the page for later assertions. */
+export interface TargetObserverFixture {
   allocations: { pointer: number; size: number }[];
   freed: number[];
   hookSlot: WebAssembly.Global;
@@ -107,9 +107,9 @@ export interface TargetReadoutFixture {
  */
 export type PageGlobals = typeof globalThis & { Module?: HostModule };
 
-/** The same page once `installTargetReadout` has published its probe. */
-export type ReadoutPageGlobals = PageGlobals & {
-  __targetReadoutFixture: TargetReadoutFixture;
+/** The same page once `installTargetObserver` has published its probe. */
+export type ObserverPageGlobals = PageGlobals & {
+  __targetObserverFixture: TargetObserverFixture;
 };
 
 export const packageMode = resolvePackageMode(process.env.GW_PACKAGE_INTENT);
@@ -247,7 +247,6 @@ export const DEVELOPER_RUNTIME_KEYS = Object.freeze([
   "party",
   "playerEffects",
   "programId",
-  "readout",
   "rejectedSnapshots",
   "renderP95Us",
   "skillCooldowns",

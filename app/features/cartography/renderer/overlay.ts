@@ -33,7 +33,10 @@ import {
   projectCartographyGridToWorldMap,
   type CartographyGridProjection,
 } from "./cartography-grid-projection.js";
-import { createRouteTracker, routeChoice, routeFrom, routeInMapUnits, type RouteChoice, type RouteGoal, type RouteView } from "./route-path.js";
+import { ROUTE_REFRESH_MS, createRouteTracker, type RouteView } from "./route-path.js";
+import { areaDisplayName } from "../../../shared/game-progress.js";
+import { travelDestination } from "../../../shared/travel-destinations.js";
+import { arrived, atQuest, drawRoute, ownLead, questLead, routeWords, type RouteArea, type RouteGoal, type RouteLead } from "./route-lead.js";
 import type { CartographyQuestMarker } from "./cartography-player-state.js";
 import { createRouteLayer, type RouteDrawing } from "./route-paint.js";
 import { cartographyHoverRevealRadius } from "./cartography-paint.js";
@@ -72,9 +75,11 @@ const MODEL_POLL_MS = 200;
  * redraw less often; the line behind the player stays shorter than this.
  */
 const ROUTE_REDRAW_UNITS = Object.freeze({ compass: 400, missionMap: 1_000, worldMap: 4_000 });
-/** A right-click this close to the target, in screen pixels, removes it. */
-const ROUTE_TARGET_HIT_PIXELS = 14;
-/** A right press held longer than this, or moved further, is a drag, not a target. */
+/** A right-click this close to the point or quest marker, in screen pixels, is on it; this close to walkable ground, it means that ground. */
+const ROUTE_HIT_PIXELS = 14;
+/** The least such distance to ground, in map units: walkable ground is thin on a map zoomed far in. */
+const ROUTE_GROUND_SLACK = 8;
+/** A right press held longer than this, or moved further, is a drag, not a click. */
 const ROUTE_CLICK_MS = 400;
 const ROUTE_CLICK_SLOP_PIXELS = 5;
 
@@ -200,6 +205,8 @@ export function mountCartographyOverlay(options: Readonly<{
         if (value === null) previewOpacity.delete(key);
         else previewOpacity.set(key, value);
       },
+      removePoint() { routeGoal = null; },
+      followQuest,
     });
     const exportEvidence = options.exportEvidence;
     const evidence = exportEvidence === null ? null : createLiveEvidenceSection({
@@ -246,12 +253,18 @@ export function mountCartographyOverlay(options: Readonly<{
     let pointerY = Number.NaN;
     let shiftHeld = false;
     let optionHeld = false;
-    // The walking route: the point the player set, in continent map units so it
-    // outlives travel to the next area, and the map projections a right-click is
-    // resolved through. Without one, the route leads to the active quest's marker.
+    // The walking route: the point the player set, where it or the quest leads from
+    // this area, and the map projections a right-click is resolved through.
     let routeGoal: RouteGoal | null = null;
-    let routeLead: RouteChoice | null = null;
+    let routeLead: RouteLead | null = null;
+    let routeLeadKey = "";
+    let routeLeadVersion = 0;
+    /** When the exit took over because the point was out of reach; a gate may open, so the point is tried again. */
+    let routeExitSince = Number.POSITIVE_INFINITY;
+    let routeArea: RouteArea | null = null;
     let routeView: RouteView | null = null;
+    // At the quest nothing is drawn, but the lead stays, so the line returns when the player walks away.
+    let questReached = false;
     const routeDrawings = new Map<number, RouteDrawing>();
     let missionPointProjection: CartographyGridProjection | null = null;
     let worldPointProjection: CartographyGridProjection | null = null;
@@ -263,6 +276,12 @@ export function mountCartographyOverlay(options: Readonly<{
         playerId: companion.playerId, targetX: target.x, targetY: target.y,
       });
     });
+
+    // Following the quest drops the player's own point, which would otherwise win over it.
+    function followQuest(on: boolean): void {
+      if (on) routeGoal = null;
+      dock.save({ cartographyFollowQuestEnabled: on });
+    }
 
     const rememberPointer = (event: PointerEvent): void => {
       pointerX = event.clientX;
@@ -283,10 +302,10 @@ export function mountCartographyOverlay(options: Readonly<{
     const forgetHiddenPointer = (): void => {
       if (document.visibilityState === "hidden") forgetPointer();
     };
-    // A right-click on the Mission Map or World Map sets the route target; one on
-    // the target removes it. A right-drag over a map pans it, and elsewhere turns the
-    // camera, so only a short right click that stays in place counts, at the place it
-    // was pressed. Both listeners are passive: the game still gets every press and release.
+    // A right-click on the Mission Map or World Map sets the player's point; one on
+    // the point removes it, and one on the followed quest stops following. A right-drag
+    // over a map pans it, and elsewhere turns the camera, so only a short right click
+    // that stays in place counts, at the place it was pressed. Both listeners are passive: the game still gets every press and release.
     let rightPress: Readonly<{ x: number; y: number; at: number }> | null = null;
     const rememberRightPress = (event: PointerEvent): void => {
       rightPress = event.button === 2 ? { x: event.clientX, y: event.clientY, at: event.timeStamp } : null;
@@ -304,17 +323,19 @@ export function mountCartographyOverlay(options: Readonly<{
         candidate !== null && cartographyMapPointAtScreenPoint(candidate, press.x, press.y) !== null) ?? null;
       const point = projection === null ? null : cartographyMapPointAtScreenPoint(projection, press.x, press.y);
       if (projection === null || point === null) return;
-      if (routeGoal !== null) {
-        // Mission and World Map transforms never rotate (b = c = 0).
-        const { box, transform } = projection;
-        const x = box.left + transform.a * routeGoal.x + transform.e;
-        const y = box.top + transform.d * routeGoal.y + transform.f;
-        if (Math.hypot(x - press.x, y - press.y) <= ROUTE_TARGET_HIT_PIXELS) {
-          routeGoal = null;
-          return;
-        }
+      // Mission and World Map transforms never rotate (b = c = 0).
+      const { transform } = projection;
+      if (routeLead !== null && Math.hypot(
+        (routeLead.end.x - point.x) * transform.a, (routeLead.end.y - point.y) * transform.d,
+      ) <= ROUTE_HIT_PIXELS) {
+        if (routeLead.kind === "own") routeGoal = null;
+        else followQuest(false);
+        return;
       }
-      routeGoal = Object.freeze({ continent: current.continent, x: point.x, y: point.y });
+      routeGoal = Object.freeze({
+        continent: current.continent, x: point.x, y: point.y,
+        slack: Math.max(ROUTE_GROUND_SLACK, ROUTE_HIT_PIXELS / Math.abs(transform.a)),
+      });
     };
     view.addEventListener("pointerdown", rememberRightPress, { capture: true, passive: true });
     view.addEventListener("pointerup", placeRouteTarget, { capture: true, passive: true });
@@ -416,25 +437,45 @@ export function mountCartographyOverlay(options: Readonly<{
     view.gwCartographyRouteStats = routeStats;
     cleanup.push(() => { if (view.gwCartographyRouteStats === routeStats) delete view.gwCartographyRouteStats; });
 
+    /** Takes a new lead when the point, the quest or this area's ground changed. */
+    const chooseRouteLead = (now: number, area: RouteArea, resource: number, quest: CartographyQuestMarker | null): void => {
+      if (now - routeExitSince >= ROUTE_REFRESH_MS) routeLeadKey = "";
+      const key = [area.mapId, area.mission, area.areaEpoch, resource, routeGoal?.x, routeGoal?.y, quest?.mapId, quest?.x, quest?.y].join(":");
+      if (key === routeLeadKey) return;
+      routeLeadKey = key;
+      routeExitSince = Number.POSITIVE_INFINITY;
+      routeLeadVersion += 1;
+      const own = routeGoal === null ? null : ownLead(routeGoal, area);
+      // Another continent forgets the player's point.
+      if (own === null) routeGoal = null;
+      routeLead = own ?? (quest === null ? null : questLead(quest, area));
+    };
+
+    /** Tells the Compass panel where the route leads; no lead while the map is not ready. */
+    const showRouteWords = (lead: RouteLead | null, quest = false): void => sections.route.setRoute({
+      words: routeWords({
+        lead, reached: routeView?.path.reached ?? null, atQuest: questReached, ownPoint: routeGoal !== null,
+        following: options.settings().cartographyFollowQuestEnabled, quest,
+        nextArea: lead?.exits[0] === undefined ? "" : areaDisplayName(lead.exits[0].to),
+      }),
+      ownPoint: routeGoal !== null,
+    });
+
     /**
-     * What one surface draws of the route, in map units: the line from the
-     * player's place on it, moved forward in steps of `quantum` game units, and
-     * the target. Without a searched line the target still shows.
+     * What one surface draws of the route: the line from the player's place on
+     * it, moved forward in steps of `quantum` game units. Without a searched
+     * line the player's point still shows.
      */
-    const routeDrawing = (quantum: number): RouteDrawing | undefined => {
-      const current = state.currentInstance;
-      if (routeLead === null || current.status !== "ready") return undefined;
-      const { goal: { x: targetX, y: targetY }, kind } = routeLead;
+    const routeDrawing = (quantum: number, onward = false): RouteDrawing | undefined => {
+      const player = presentation.player;
+      if (routeLead === null || questReached || routeArea === null || player === null) return undefined;
       const step = routeView === null ? -1 : Math.floor(routeView.along / quantum);
-      const version = [routeView?.path.version ?? "none", step, targetX, targetY, kind].join(":");
+      // A direction starts at the player, so it moves with them.
+      const from = routeLead.target === null ? `${Math.round(player.x / quantum)},${Math.round(player.y / quantum)}` : "";
+      const version = [routeLeadVersion, routeView?.path.version ?? "none", step, from].join(":");
       const cached = routeDrawings.get(quantum);
       if (cached?.version === version) return cached;
-      const points = routeView === null
-        ? new Float32Array(0)
-        : routeInMapUnits(routeFrom(routeView.path, step * quantum), current.worldAnchor);
-      const drawing = Object.freeze({
-        version, points, kind, reached: routeView?.path.reached ?? true, target: Object.freeze({ x: targetX, y: targetY }),
-      });
+      const drawing = drawRoute({ lead: routeLead, view: routeView, along: step * quantum, player, area: routeArea, onward, version });
       routeDrawings.set(quantum, drawing);
       return drawing;
     };
@@ -569,6 +610,7 @@ export function mountCartographyOverlay(options: Readonly<{
       else dock.update({ compass: controlBox, settings: saved, accent: style?.walkability.boundaryColor ?? null, sections: docked });
       const disposition = cartographyOverlayDisposition(state, playRegion);
       if (disposition !== "layers") {
+        showRouteWords(null);
         terrainKey = "";
         terrain = null;
         hideAllLayers();
@@ -579,20 +621,40 @@ export function mountCartographyOverlay(options: Readonly<{
         return;
       }
       const currentInstance = state.currentInstance;
-      // Turning the route off forgets the target; so does another continent. Travel
-      // within the continent keeps it, and the next area searches toward it again.
-      // The player's own target wins; without one the route leads to the quest.
+      // Turning the route off forgets the player's point. Travel within the continent
+      // keeps it, and the next area leads to it again. The point wins over the quest.
       if (!settings.cartographyRouteEnabled) routeGoal = null;
-      routeLead = null;
-      if (currentInstance.status === "ready") {
-        const quest = settings.cartographyRouteEnabled && settings.cartographyQuestRouteEnabled
-          ? options.questMarker() : null;
-        ({ own: routeGoal, route: routeLead } = routeChoice(routeGoal, quest, { mapId: currentInstance.epoch.mapId,
-          areaEpoch: currentInstance.epoch.area, continent: currentInstance.continent, worldAnchor: currentInstance.worldAnchor }));
+      const quest = settings.cartographyRouteEnabled && settings.cartographyFollowQuestEnabled ? options.questMarker() : null;
+      const player = presentation.player;
+      const companion = options.modelSources.companion();
+      routeArea = currentInstance.status !== "ready" ? null : {
+        mapId: currentInstance.epoch.mapId, areaEpoch: currentInstance.epoch.area, continent: currentInstance.continent,
+        worldAnchor: currentInstance.worldAnchor, ground: currentInstance.walkableTerrain,
+        mission: companion?.status === "ready" && companion.instanceType === 1 && travelDestination(currentInstance.epoch.mapId) !== null,
+      };
+      routeView = null;
+      questReached = false;
+      if (routeArea === null || currentInstance.status !== "ready" || player === null) { routeLead = null; routeLeadKey = ""; }
+      else {
+        const { resource } = currentInstance.epoch;
+        chooseRouteLead(now, routeArea, resource, quest);
+        questReached = routeLead?.kind === "quest" && quest !== null && atQuest(quest, player);
+        const track = (): RouteView | null =>
+          routeTracker.update({ now, target: questReached ? null : routeLead?.target ?? null, player });
+        routeView = track();
+        if (routeView?.path.reached === false && routeLead?.otherwise) {
+          routeLead = routeLead.otherwise;
+          routeExitSince = now;
+          routeLeadVersion += 1;
+          routeView = track();
+        } else if (routeLead !== null && arrived(routeLead, routeView, player)) {
+          // The player's point is done; the quest takes over, and nothing when none is followed.
+          routeGoal = null;
+          chooseRouteLead(now, routeArea, resource, quest);
+          routeView = track();
+        }
       }
-      routeView = currentInstance.status === "ready" && presentation.player !== null
-        ? routeTracker.update({ now, target: routeLead?.target ?? null, player: presentation.player })
-        : null;
+      showRouteWords(routeLead, quest !== null);
       const gridOpacity = opacity(settings, "cartographyGridOpacity");
       const walkabilityOpacity = opacity(settings, "cartographyWalkabilityOpacity");
       const revealRadius = settings.cartographyRevealMode === "birds-eye" ? 3 : 1;
@@ -796,7 +858,7 @@ export function mountCartographyOverlay(options: Readonly<{
           ? null
           : projectCartographyGridToWorldMap({ frame: world, box });
         // The route shows on the World Map with or without the exploration grid.
-        const worldRoute = routeDrawing(ROUTE_REDRAW_UNITS.worldMap);
+        const worldRoute = routeDrawing(ROUTE_REDRAW_UNITS.worldMap, true);
         if ((!settings.cartographyGridEnabled && !worldRoute) || mapProjection === null) {
           hideWorld();
           // Nothing to draw yet, but a right-click must still find the map to set the first target.

@@ -113,7 +113,7 @@ const SURFACES: readonly Surface[] = [
     id: "overlays",
     viewports: GAME_VIEWPORTS,
     server: () => viteServer({ root, configFile: false, appType: "mpa" }),
-    scenes: ["memory-low", "memory-critical", "quit", "compass-dock"].map((state) => ({
+    scenes: ["memory-low", "memory-critical", "quit", "compass-dock", "compass-dock-route"].map((state) => ({
       name: state,
       path: `/tests/ui-sweep/overlays.html?state=${state}`,
       open: (page: Page) => page.locator("body[data-ready=true]").waitFor(),

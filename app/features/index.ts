@@ -20,7 +20,6 @@ import reminders from "./reminders/feature.js";
 import resign from "./resign/feature.js";
 import skillCooldowns from "./skill-cooldowns/feature.js";
 import skillKeyLabels from "./skill-key-labels/feature.js";
-import targetReadout from "./target-readout/feature.js";
 import teamApply from "./team-apply/feature.js";
 import tools from "./tools/feature.js";
 import tradeChat from "./trade-chat/feature.js";
@@ -47,7 +46,6 @@ export const FEATURES = [
   cartography,
   walkingRoute,
   compassRanges,
-  targetReadout,
   skillKeyLabels,
   skillCooldowns,
   chatFilters,

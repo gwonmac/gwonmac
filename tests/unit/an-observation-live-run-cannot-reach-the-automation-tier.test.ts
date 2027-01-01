@@ -157,9 +157,9 @@ describe("an observation live run cannot reach the automation tier", () => {
     assert.equal(liveRunRefusal(planFor("cursor-capture"), ready, options), null);
     assert.equal(liveRunRefusal(planFor("toolbox-foundation"), ready, options), null);
     assert.equal(liveRunRefusal(planFor("movement"), ready, options), null);
-    // The target-readout scenario runs on its developer program, so a profile
+    // The target scenario runs on its developer program, so a profile
     // with every tool off refuses nothing beyond the cache gate.
-    assert.equal(liveRunRefusal(planFor("target-readout"), ready, options), null);
+    assert.equal(liveRunRefusal(planFor("target"), ready, options), null);
     assert.equal(
       liveRunRefusal(
         planFor("cursor-capture"),
@@ -302,49 +302,6 @@ describe("an observation live run cannot reach the automation tier", () => {
       enhancementExpected: false,
       coreObservation: false,
     }));
-  });
-
-  it("accepts the target-readout run only when the real surface matches its snapshot", () => {
-    const evidence = {
-      initial: { valid: false },
-      acquired: {
-        valid: true,
-        id: 9,
-        distance: 1_248.4,
-        range: "Spellcast",
-      },
-      presentation: {
-        count: 1,
-        visible: true,
-        text: "Target1248Spellcast",
-        runtime: { visible: true, line: "1248 Spellcast" },
-      },
-    };
-    const scenario = scenarios["target-readout"]!;
-    assert.doesNotThrow(() => scenario.validate({ evidence }));
-    assert.throws(
-      () =>
-        scenario.validate({
-          evidence: {
-            ...evidence,
-            presentation: {
-              ...evidence.presentation,
-              runtime: { visible: true, line: "1249 Spellcast" },
-            },
-          },
-        }),
-      /did not render/,
-    );
-    assert.throws(
-      () =>
-        scenario.validate({
-          evidence: {
-            ...evidence,
-            presentation: { ...evidence.presentation, count: 0 },
-          },
-        }),
-      /did not render/,
-    );
   });
 
   it("retains player effects beside a proved party add/remove lifecycle", () => {

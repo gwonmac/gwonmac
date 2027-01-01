@@ -97,6 +97,17 @@ archive and converted to a browser font in memory. Apart from the explicitly
 identified Trader prices artwork above, this game content is not copied into
 the repository, packaged application, or a release artifact.
 
+## Guild Wars Today
+
+`app/features/cartography/renderer/route-area-data.ts` contains the exits between
+areas and a compact map of which area each place belongs to. Both are derived
+from the area outlines and exits of
+[Guild Wars Today](https://github.com/foogw/foogw.github.io) by Foo, at commit
+`024e9bee451bd197b06141c104db4447ee7ec021`. The project publishes its data under
+[CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/); its author
+gave gwonmac permission to use this part, which is the author's own work read
+from the game's files. Nothing from the project's wiki-derived data is included.
+
 ## ws
 
 The main process uses [`ws`](https://github.com/websockets/ws) for bounded

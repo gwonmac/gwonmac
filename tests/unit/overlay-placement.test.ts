@@ -9,8 +9,8 @@ import { parseRendererSettingsPatch, parseSettings } from "../../app/main/core/s
 const corner = { corner: "bottom-right", x: 30, y: 80 } as const;
 const offset = { x: -40, y: 12 };
 
-test("Target Distance starts at the top centre and the Compass dock beside the Compass, shown", () => {
-  assert.equal(DEFAULT_SETTINGS.targetReadoutPosition, null);
+test("The Whispers icon starts at its own place and the Compass dock beside the Compass, shown", () => {
+  assert.equal(DEFAULT_SETTINGS.whispersIconPosition, null);
   assert.deepEqual(DEFAULT_SETTINGS.compassButtonsOffset, { x: 0, y: 0 });
   assert.equal(DEFAULT_SETTINGS.compassButtonsShown, true);
 });
@@ -30,22 +30,22 @@ test("a stored place is read as a copy, and a malformed or off-screen one is ref
 });
 
 test("settings files keep a dragged place, default it when absent, and refuse a malformed one", () => {
-  const moved = { ...DEFAULT_SETTINGS, targetReadoutPosition: corner, compassButtonsOffset: offset, compassButtonsShown: false };
+  const moved = { ...DEFAULT_SETTINGS, whispersIconPosition: corner, compassButtonsOffset: offset, compassButtonsShown: false };
   const read = parseSettings(moved);
-  assert.deepEqual([read.targetReadoutPosition, read.compassButtonsOffset, read.compassButtonsShown], [corner, offset, false]);
+  assert.deepEqual([read.whispersIconPosition, read.compassButtonsOffset, read.compassButtonsShown], [corner, offset, false]);
   const older: Record<string, unknown> = { ...DEFAULT_SETTINGS };
-  delete older.targetReadoutPosition; delete older.compassButtonsOffset; delete older.compassButtonsShown;
+  delete older.whispersIconPosition; delete older.compassButtonsOffset; delete older.compassButtonsShown;
   assert.deepEqual(parseSettings(older), DEFAULT_SETTINGS);
   assert.throws(() => parseSettings({ ...DEFAULT_SETTINGS, compassButtonsOffset: { x: 1 } }));
-  assert.throws(() => parseSettings({ ...DEFAULT_SETTINGS, targetReadoutPosition: { corner: "nowhere", x: 0, y: 0 } }));
+  assert.throws(() => parseSettings({ ...DEFAULT_SETTINGS, whispersIconPosition: { corner: "nowhere", x: 0, y: 0 } }));
 });
 
 test("a game window may save a dragged place and the Hub's Settings may reset or hide it", () => {
-  assert.deepEqual(parseRendererSettingsPatch({ targetReadoutPosition: corner }), { targetReadoutPosition: corner });
+  assert.deepEqual(parseRendererSettingsPatch({ whispersIconPosition: corner }), { whispersIconPosition: corner });
   assert.deepEqual(parseRendererSettingsPatch({ compassButtonsOffset: offset }), { compassButtonsOffset: offset });
   assert.throws(() => parseRendererSettingsPatch({ compassButtonsOffset: null }));
   // Hiding the buttons is a Settings choice, not something a game window writes on its own.
   assert.throws(() => parseRendererSettingsPatch({ compassButtonsShown: false }));
-  assert.deepEqual(parseHubSettingsChange({ kind: "settings", patch: { compassButtonsShown: false, targetReadoutPosition: null } }),
-    { kind: "settings", patch: { compassButtonsShown: false, targetReadoutPosition: null } });
+  assert.deepEqual(parseHubSettingsChange({ kind: "settings", patch: { compassButtonsShown: false, whispersIconPosition: null } }),
+    { kind: "settings", patch: { compassButtonsShown: false, whispersIconPosition: null } });
 });

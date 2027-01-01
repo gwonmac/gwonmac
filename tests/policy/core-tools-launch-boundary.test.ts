@@ -89,7 +89,7 @@ test("the Core renderer graph cannot evaluate optional Tools implementation", ()
     "app/features/companion-parts.ts",
     "app/renderer/companion-snapshot.ts",
     "app/renderer/companion-skill-snapshot.ts",
-    "app/features/target-readout/renderer/enhancement-readout.ts",
+    "app/features/alcohol-timer/renderer/alcohol-timer-overlay.ts",
     "app/renderer/toolbox-foundation.ts",
     "app/features/window-parts.ts",
     "app/renderer/skill-overlays-installation.ts",

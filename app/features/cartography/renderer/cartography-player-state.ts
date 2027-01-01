@@ -18,8 +18,8 @@ import type { CompanionSnapshot } from "../../../renderer/companion-snapshot.js"
 import type { RuntimePlayRegion } from "../../../renderer/enhancement-runtime-policy.js";
 import type { GameProgress } from "../../../renderer/game-blocks.js";
 
-/** Where the client points for the active quest, on the map the player was in. */
-export type CartographyQuestMarker = Readonly<{ mapId: number; x: number; y: number }>;
+/** Where the client points for the active quest, on the map the player was in; `here` when the quest itself is there. */
+export type CartographyQuestMarker = Readonly<{ mapId: number; x: number; y: number; here: boolean }>;
 
 let current: CompanionSnapshot | null = null;
 let playRegion: (() => RuntimePlayRegion) | null = null;
@@ -47,8 +47,9 @@ export function readCartographyQuestMarker(): CartographyQuestMarker | null {
 
 /** Keeps the marker of the active quest; no progress (a loading screen, the route off) has none. */
 export function updateCartographyQuest(progress: Pick<GameProgress, "mapId" | "quest"> | null): void {
-  const marker = progress?.quest?.marker;
-  quest = progress !== null && marker ? Object.freeze({ mapId: progress.mapId, ...marker }) : null;
+  const active = progress?.quest;
+  quest = progress !== null && active?.marker
+    ? Object.freeze({ mapId: progress.mapId, ...active.marker, here: active.mapId === progress.mapId }) : null;
 }
 
 export function clearCartographyPlayerState(): void {

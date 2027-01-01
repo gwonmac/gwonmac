@@ -261,8 +261,8 @@ rings and their opacities.
 One button beside the Compass opens one panel
 ([`compass-dock.ts`](../app/features/cartography/renderer/compass-dock.ts)). The
 panel has a section for each map Feature that is on and can draw here, in this
-order: Exploration grid (opacity, reveal range), Walking route (how to set a
-target, walkable terrain and its opacity), Compass ranges (colours, each ring
+order: Exploration grid (opacity, reveal range), Walking route (where the line
+leads, Remove point, Follow quest, walkable terrain and its opacity), Compass ranges (colours, each ring
 and its opacity), and in development builds Live evidence. With no section the
 button does not show. The Elite Skill Planner draws on the Mission Map only, so
 it has no section.
@@ -285,29 +285,55 @@ more is not a click, so it never opens the panel.
 
 ## Walking route
 
-The route layer draws a walking line from the player to a point the player
-sets. A short right-click on the Mission Map or World Map sets the target; a
-right-click on the target removes it. A press that is held or moves is a pan
-or camera turn and sets nothing. The listeners are passive, so the game still
-receives every press. The target is a point in continent map units, which
-every map of a continent shares, so it stays through travel and loading; each
-new area searches toward it in its own game units. Another continent or
-turning the layer off forgets it. The target lives in the game window only and
-is not saved. When the target lies in another area, the route ends on the
-ground of this area nearest it, which is not always the exit that leads there.
+The route layer draws a line from the player to the point the player set, or to
+the active quest while **Follow quest** is on. Solid is ground the player can
+walk. Dotted is a direction only. It never leads to the ground nearest a place
+it cannot reach.
 
-Without the player's own target, the route leads to the active quest (the
-`cartographyQuestRouteEnabled` sub-option, on by default). Maps' part reads the
-quest marker from the `game.progress` building block while this route is on, and
-keeps it in `cartography-player-state.ts` with the map the progress was read on. The client sets that marker in the game units of the map
+**The player's point.** A short right-click on the Mission Map or World Map sets
+it; a right-click on it removes it, as does **Remove point** in the Compass dock.
+A press that is held or moves is a pan or camera turn and sets nothing. The
+listeners are passive, so the game still receives every press. The point is kept
+in continent map units, which every map of a continent shares, so it stays
+through travel and loading. Another continent, arriving (within 250 units, along
+the line and straight) or turning the layer off forgets it. It lives in the game
+window only and is not saved. Walkable ground is thin on a zoomed-out map, so a
+click within 14 screen pixels of ground means that ground.
+
+**Where it leads** ([`route-lead.ts`](../app/features/cartography/renderer/route-lead.ts)).
+The live walkable terrain answers for the area the player is in. For every other
+area, [`route-areas.ts`](../app/features/cartography/renderer/route-areas.ts)
+says which one a place clearly means and which exits lead there, through the
+fewest areas. The line then ends at the first exit; the World Map adds the later
+exits as dots on a dotted line. Without a known way, or where two areas share
+the same ground, only the direction shows. An outpost holds ground of the area
+outside its gate: when the search cannot reach the point there, the exit is taken
+instead, and the point is tried again every 30 seconds, because a gate may have
+opened. A running mission shares its map id with its outpost but not its exits, so
+a point outside the mission gets a direction only. An area does not know what the
+player has unlocked.
+
+The table is generated from Guild Wars Today by
+[`import-route-areas.ts`](../scripts/import-route-areas.ts), which pins the source
+commit: `node --import ./scripts/ts-hook.mjs scripts/import-route-areas.ts
+<checkout>`. It names one area per 4×4 map units, keeps the end of each exit that
+lies on its own area's ground, and leaves out exits without a position or more
+than 12 map units off that ground.
+
+**Follow quest** (`cartographyFollowQuestEnabled`, off by default). The engine's
+game part reads the quest marker from the `game.progress` building block while
+this is on, and keeps it in `cartography-player-state.ts` with the map the
+progress was read on. The client sets that marker in the game units of the map
 the player is in, and points at the exit when the quest ends elsewhere, so the
 marker is the search target as it is, and it counts only on that map. The
-progress feed runs while this route wants it, even with Travel off. A client
-without a reviewed quest lookup has no marker and draws no quest line. The
-player's own target always wins; the quest line is solid, the own one dashed.
-The option has `stage: "dev"` while it is polished: only development builds show
-or run it, and its player text waits in `app/features/cartography/STAGED.md`
-([Release stages](feature-contract.md#release-stages)).
+progress feed runs while this is on, even with Travel off. A client without a
+reviewed quest lookup has no marker and draws no quest line. The player's own
+point wins; the quest continues when it is gone. Turning Follow quest on removes
+the point, and a right-click on the followed marker turns it off.
+
+The player's position comes from the game snapshot, which runs when the verifier
+proved target observation or the Xunlai action. Without both, no map layer that
+needs the current area draws.
 
 The reachability kernel searches the route (`cartography_reachability_route`)
 over the same trapezoids, portals, blocked planes, and doorway rule as the
@@ -316,8 +342,10 @@ reachable-area flood. It is an A* search bounded by the trapezoid count and a
 so a route search never clears the cached reachable area. The answer holds
 only geometry: each trapezoid's centre and the edge the line enters it by.
 When the target is off the ground or no walkable way reaches it, the route
-ends on the reached ground nearest the target and reports `reached = 0`; the
-painter then draws the rest of the way dotted.
+ends on the reached ground nearest the target and reports `reached = 0`. The
+tracker still counts it as reached when that ground is within 250 units of the
+player's point, or 1,200 of a quest marker or exit, which often stand in a
+doorway; otherwise the rest of the way is dotted.
 
 The renderer pulls the line tight through those edges (the funnel algorithm
 described by Mikko Mononen) and trims it at the player each frame without new

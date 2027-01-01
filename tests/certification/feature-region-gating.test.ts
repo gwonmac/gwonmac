@@ -111,26 +111,23 @@ test("local Tools require their setting or developer program and PvP maps block 
     for (const playRegion of regions) {
       for (const enabled of [false, true]) {
         for (const buildLibrary of [false, true]) {
-          for (const targetReadout of [false, true]) {
-            for (const xunlaiStorage of [false, true]) {
-              const policy = enhancementRuntimePolicy(program, {
-                ...off,
-                gwonmacTools: enabled,
-                buildLibrary,
-                xunlaiStorage,
-                targetReadout,
-              }, playRegion);
-              assert.equal(
-                policy.tools,
-                playRegion !== "pvp" && (
-                  enabled
-                    || program === "toolbox-foundation"
-                    || program === "toolbox-commands"
-                    || program === "xunlai-storage"
-                ),
-                `${program}/${playRegion} coupled local Tools to a live feature`,
-              );
-            }
+          for (const xunlaiStorage of [false, true]) {
+            const policy = enhancementRuntimePolicy(program, {
+              ...off,
+              gwonmacTools: enabled,
+              buildLibrary,
+              xunlaiStorage,
+            }, playRegion);
+            assert.equal(
+              policy.tools,
+              playRegion !== "pvp" && (
+                enabled
+                  || program === "toolbox-foundation"
+                  || program === "toolbox-commands"
+                  || program === "xunlai-storage"
+              ),
+              `${program}/${playRegion} coupled local Tools to a live feature`,
+            );
           }
         }
       }

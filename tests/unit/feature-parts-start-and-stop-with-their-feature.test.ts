@@ -294,15 +294,15 @@ test("Maps reads the active quest from game.progress while its quest route is on
   Object.assign(globals, { window: new EventTarget(), cancelAnimationFrame: () => {} });
   t.after(() => Object.assign(globals, previous));
   const run = start(t, cartography, "cartography",
-    { settings: { eliteSkillsEnabled: false, cartographyRouteEnabled: true, cartographyQuestRouteEnabled: true } });
+    { settings: { eliteSkillsEnabled: false, cartographyRouteEnabled: true, cartographyFollowQuestEnabled: true } });
   const { installation } = run.substrates.progress;
   assert.equal(installation.active, true);
   installation.sink?.update(Object.freeze({ status: "ready", sequence: 2, mapId: 13, characterKey: "000000010000000a",
     missions: null, vanquished: null, cartographer: null, areas: Object.freeze([]),
     quest: Object.freeze({ id: 31, mapId: 81, marker: Object.freeze({ x: -1_250.5, y: 3_400 }) }) } as const));
-  assert.deepEqual(readCartographyQuestMarker(), { mapId: 13, x: -1_250.5, y: 3_400 });
+  assert.deepEqual(readCartographyQuestMarker(), { mapId: 13, x: -1_250.5, y: 3_400, here: false });
 
-  run.change({ cartographyQuestRouteEnabled: false });
+  run.change({ cartographyFollowQuestEnabled: false });
   assert.equal(installation.active, false);
   assert.equal(readCartographyQuestMarker(), null);
   run.stop();

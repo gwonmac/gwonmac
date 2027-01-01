@@ -130,11 +130,11 @@ names it, as `capabilities.<name>`); put that capability in `uses`. `settings` i
 of the saved settings.
 
 A label of your own is a DOM element in `document.body`, styled inline, removed in `stop`
-([`target-readout/renderer/enhancement-readout.ts`](../app/features/target-readout/renderer/enhancement-readout.ts)
+([`alcohol-timer/renderer/alcohol-timer-overlay.ts`](../app/features/alcohol-timer/renderer/alcohol-timer-overlay.ts)
 is the example). A stylesheet file instead needs a line in `scripts/copy-renderer.mjs`.
 
 Examples: [`skill-cooldowns/`](../app/features/skill-cooldowns/) and
-[`target-readout/`](../app/features/target-readout/).
+[`alcohol-timer/`](../app/features/alcohol-timer/).
 
 ## Settings
 
@@ -184,7 +184,7 @@ anything:
   go back; the contract refuses a README that names a `dev` option. A Beta Feature or option is
   documented like a stable one.
 - **Changes wait.** A staged option's CHANGELOG bullet starts with the setting key,
-  `- [cartographyQuestRouteEnabled] Leads to your quest.`; the release notes leave a `dev`
+  `- [quickNoteSoundEnabled] Plays a sound.`; the release notes leave a `dev`
   option's bullet out, and it stays under `## Unreleased`, until it ships
   ([releasing](releasing.md#feature-notes)).
 

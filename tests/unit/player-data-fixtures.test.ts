@@ -79,7 +79,6 @@ const STORED_SWITCHES: Readonly<Partial<Record<FeatureId, string>>> = {
   quickItemMove: "quickItemMove",
   tradeChat: "tradeChat",
   cartography: "cartographyGridEnabled",
-  targetReadout: "targetReadout",
   skillKeyLabels: "skillKeyLabelsEnabled",
   skillCooldowns: "skillCooldownOverlayEnabled",
   chatFilters: "chatFiltersEnabled",
@@ -178,7 +177,8 @@ const BOTH = [OLD, NEW];
 
 // 1.0 clean cut (49da271f): these are no longer read, so they are not kept. The Maps switch
 // (cartographyEnabled) split into the four map Features' switches (2026-11); "off" turns all four off.
-const DROPPED_SETTINGS = ["dataStrategy", "extendedMemoryEnabled", "teamManagement", "updateTrack", "cartographyEnabled"];
+const DROPPED_SETTINGS = ["dataStrategy", "extendedMemoryEnabled", "teamManagement", "updateTrack", "cartographyEnabled",
+  "targetReadout", "targetReadoutPosition"];
 /** `expect` for a settings file: every field it stores, except its marker and the dropped ones. */
 const EVERY_STORED_SETTING = Symbol("every stored setting");
 
@@ -263,12 +263,12 @@ const ROWS: readonly Row[] = [
   {
     tag: OLD, variant: "custom", file: "settings.json", loader: "featuresOn(loadSettings)",
     guards: "every switch 2026.8 stored reaches its Feature; a switch it never wrote takes today's default; Maps on keeps the layers it showed",
-    expect: ["tools", "characterSwitch", "eliteSkills", "xunlaiStorage", "walkingRoute", "targetReadout", "skillKeyLabels"],
+    expect: ["tools", "characterSwitch", "eliteSkills", "xunlaiStorage", "walkingRoute", "skillKeyLabels"],
   },
   {
     tag: NEW, variant: "custom", file: "settings.json", loader: "featuresOn(loadSettings)",
     guards: "every switch 2026.11 stored reaches its Feature, Progress and Team Apply with Travel and the Build Library",
-    expect: ["tools", "callTarget", "whispers", "resign", "xunlaiStorage", "quickItemMove", "targetReadout", "skillKeyLabels", "chatFilters", "effectTimers", "alcoholTimer", "reminders"],
+    expect: ["tools", "callTarget", "whispers", "resign", "xunlaiStorage", "quickItemMove", "skillKeyLabels", "chatFilters", "effectTimers", "alcoholTimer", "reminders"],
   },
   ...each(BOTH, {
     variant: "custom", file: "settings.json", loader: "travelShortcutsFromStored(loadSettings)",

@@ -464,7 +464,6 @@ export async function installCoreCertifiedCompanion(
       get cursorHiddenGapMs() { return hiddenRetry?.lastGapMs ?? null; },
       get wasmMemoryBytes() { return memory.buffer.byteLength; },
       get cursor() { return cursor?.state ?? null; },
-      get readout() { return null; },
       get toolbox() { return null; },
       get party() { return null; },
       get xunlaiAccess() { return null; },

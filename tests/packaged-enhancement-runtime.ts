@@ -6,14 +6,14 @@ import {
 import {
   assertCleanupSafetyGates,
   assertRollbackAfterTablePublication,
-  assertTargetReadoutLifecycle,
+  assertTargetObserverLifecycle,
   assertToolboxFoundationLifecycle,
 } from "./helpers/packaged-enhancement-scenarios.ts";
 
 await assertPackagedOffSession();
 await assertPackagedHostOnlyToolsSession();
 await assertPackagedHostOnlyToolsAfterSoftRefusal();
-await assertTargetReadoutLifecycle();
+await assertTargetObserverLifecycle();
 await assertCleanupSafetyGates();
 await assertToolboxFoundationLifecycle();
 await assertRollbackAfterTablePublication();

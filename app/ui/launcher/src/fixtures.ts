@@ -44,7 +44,6 @@ const fixtureBase: Omit<LauncherSnapshot, "features"> = {
       "quick-item-move": { enabled: false },
       "trade-chat": { enabled: false },
       maps: { enabled: true },
-      "target-readout": { enabled: false },
       "skill-key-labels": { enabled: false },
       "skill-cooldowns": { enabled: true },
       "chat-filters": { enabled: false },

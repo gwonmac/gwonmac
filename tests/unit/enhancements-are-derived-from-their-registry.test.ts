@@ -292,9 +292,9 @@ test("the capability wire contract is exact and has one empty value", () => {
 
 test("Tools prepares every certified capability independent of child toggles", () => {
   for (const settings of [
-    { buildLibrary: false, xunlaiStorage: false, targetReadout: false },
-    { buildLibrary: false, xunlaiStorage: true, targetReadout: false },
-    { buildLibrary: true, xunlaiStorage: true, targetReadout: true },
+    { buildLibrary: false, xunlaiStorage: false, quickItemMove: false },
+    { buildLibrary: false, xunlaiStorage: true, quickItemMove: false },
+    { buildLibrary: true, xunlaiStorage: true, quickItemMove: true },
   ]) {
     assert.equal(requestedEnhancementCapabilities({
       ...DEFAULT_SETTINGS,
