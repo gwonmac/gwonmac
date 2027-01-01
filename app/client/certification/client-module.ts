@@ -59,6 +59,12 @@ import {
   SOUND_DECODE_REPAIR_TRANSFORM_ABI,
   type SoundDecodeRepairBuild,
 } from "./sound-decode-repair.js";
+import {
+  rewriteWithBuild as rewriteKeyLabelRepair,
+  keyLabelRepairOutputSha256,
+  KEY_LABEL_REPAIR_TRANSFORM_ABI,
+  type KeyLabelRepairBuild,
+} from "./key-label-repair.js";
 
 /**
  * The exact records matched while certifying the official client hash. The
@@ -75,7 +81,8 @@ export interface ClientModulePreparationFailure {
     | "template-save"
     | "enhancement"
     | "native-double-click"
-    | "sound-decode-repair";
+    | "sound-decode-repair"
+    | "key-label-repair";
   readonly error: unknown;
 }
 
@@ -106,6 +113,8 @@ export interface PreparedClientModule {
   readonly nativeDoubleClick: boolean;
   /** Whether the served module frees the MP3 decoder's seek index. */
   readonly soundDecodeRepair: boolean;
+  /** Whether the served module labels letter and digit keys as themselves. */
+  readonly keyLabelRepair: boolean;
   /** The single authority for Cartography preparation and its refusal reason. */
   readonly cartography: CartographyPreparationMode;
   readonly friendObserver: FriendObserverPreparationMode;
@@ -134,13 +143,20 @@ export interface PrepareClientModuleOptions {
     }) => Promise<CartographySpikeBuild | null>;
   }>;
   readonly nativeDoubleClickCacheRoot: string;
-  /** The repair runs for Core and Tools launches alike; it has no switch. */
+  /** The repairs run for Core and Tools launches alike; they have no switch. */
   readonly soundDecodeRepair: Readonly<{
     cacheRoot: string;
     verifyLocally: (options: {
       wasmPath: string;
       inputSha256: string;
     }) => Promise<SoundDecodeRepairBuild | null>;
+  }>;
+  readonly keyLabelRepair: Readonly<{
+    cacheRoot: string;
+    verifyLocally: (options: {
+      wasmPath: string;
+      inputSha256: string;
+    }) => Promise<KeyLabelRepairBuild | null>;
   }>;
 }
 
@@ -303,6 +319,46 @@ async function withSoundDecodeRepair(
   }
 }
 
+/** The key label repair, applied last and refused like the sound decode repair. */
+async function withKeyLabelRepair(
+  prepared: PreparedClientModule,
+  options: PrepareClientModuleOptions["keyLabelRepair"],
+): Promise<PreparedClientModule> {
+  try {
+    const inputSha256 = await sha256File(prepared.wasmPath);
+    if (inputSha256 !== prepared.wasmSha256) {
+      throw new Error("prepared client cache no longer matches its certified hash");
+    }
+    const build = await options.verifyLocally({ wasmPath: prepared.wasmPath, inputSha256 });
+    const expectedOutputSha256 = build ? keyLabelRepairOutputSha256(build, inputSha256) : null;
+    if (!build || expectedOutputSha256 === null) {
+      await discardDerivedWasm(options.cacheRoot).catch(() => undefined);
+      return prepared;
+    }
+    return {
+      ...prepared,
+      wasmPath: await prepareDerivedWasm(
+        prepared.wasmPath,
+        {
+          inputSha256,
+          cacheRoot: options.cacheRoot,
+          transformAbi: KEY_LABEL_REPAIR_TRANSFORM_ABI,
+          buildFingerprint: buildFingerprint(build),
+          expectedOutputSha256,
+        },
+        (base) => rewriteKeyLabelRepair(base, build),
+      ),
+      wasmSha256: expectedOutputSha256,
+      keyLabelRepair: true,
+    };
+  } catch (error) {
+    return {
+      ...prepared,
+      failure: prepared.failure ?? { stage: "key-label-repair", error },
+    };
+  }
+}
+
 async function withFriendObserver(
   prepared: PreparedClientModule,
   options: PrepareClientModuleOptions["friendObserver"],
@@ -371,13 +427,16 @@ export async function prepareClientModule(
       cartography: { status: "unavailable", error: cartography.error },
     };
   }
-  return withSoundDecodeRepair(
-    await withNativeDoubleClick(
-      cartographyPrepared,
-      options.nativeDoubleClickCacheRoot,
-      verifyNativeDoubleClick,
+  return withKeyLabelRepair(
+    await withSoundDecodeRepair(
+      await withNativeDoubleClick(
+        cartographyPrepared,
+        options.nativeDoubleClickCacheRoot,
+        verifyNativeDoubleClick,
+      ),
+      options.soundDecodeRepair,
     ),
-    options.soundDecodeRepair,
+    options.keyLabelRepair,
   );
 }
 
@@ -449,6 +508,7 @@ async function prepareCertifiedChain(
       friendObserver: { status: "disabled" },
       nativeDoubleClick: false,
       soundDecodeRepair: false,
+      keyLabelRepair: false,
       failure: fileFailure ?? cleanupFailure,
     };
   }
@@ -466,6 +526,7 @@ async function prepareCertifiedChain(
       friendObserver: { status: "disabled" },
       nativeDoubleClick: false,
       soundDecodeRepair: false,
+      keyLabelRepair: false,
       failure: {
         stage: "enhancement",
         error: new Error("Enhancement certification does not match template-save output"),
@@ -485,6 +546,7 @@ async function prepareCertifiedChain(
       friendObserver: { status: "disabled" },
       nativeDoubleClick: false,
       soundDecodeRepair: false,
+      keyLabelRepair: false,
       failure: await discardEnhancementCache(enhancementCacheRoot),
     };
   }
@@ -511,6 +573,7 @@ async function prepareCertifiedChain(
         friendObserver: { status: "disabled" },
         nativeDoubleClick: false,
         soundDecodeRepair: false,
+        keyLabelRepair: false,
         failure: firstFailure === null
           ? fileFailure
           : { stage: "enhancement", error: firstFailure },
@@ -530,6 +593,7 @@ async function prepareCertifiedChain(
     friendObserver: { status: "disabled" },
     nativeDoubleClick: false,
     soundDecodeRepair: false,
+    keyLabelRepair: false,
     failure: firstFailure === null
       ? null
       : { stage: "enhancement", error: firstFailure },

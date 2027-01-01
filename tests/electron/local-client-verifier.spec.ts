@@ -75,6 +75,7 @@ test("proves an unknown exact build in one isolated pass", { tag: "@journey" }, 
         cartography: [],
         nativeDoubleClick: [],
         soundDecodeRepair: [],
+        keyLabelRepair: [],
       },
     });
 

@@ -68,12 +68,20 @@ import {
   SOUND_DECODE_REPAIR_TRANSFORM_ABI,
   type SoundDecodeRepairBuild,
 } from "./sound-decode-repair.js";
+import {
+  deriveKeyLabelRepairStage,
+  isKeyLabelRepairBuild,
+  rewriteWithBuild as rewriteKeyLabelRepair,
+  keyLabelRepairOutputSha256,
+  KEY_LABEL_REPAIR_TRANSFORM_ABI,
+  type KeyLabelRepairBuild,
+} from "./key-label-repair.js";
 
 /**
  * Bumped whenever the shape of a pass result changes, so a stored record from
  * an older shape is a key mismatch instead of a parse question.
  */
-export const CLIENT_VERIFICATION_PASS_ABI = 4;
+export const CLIENT_VERIFICATION_PASS_ABI = 5;
 
 /**
  * The ABI of every stage a pass proves. A stored pass made under any other
@@ -87,6 +95,7 @@ export const CLIENT_VERIFICATION_STAGE_ABIS = Object.freeze({
   cartography: CARTOGRAPHY_SPIKE_TRANSFORM_ABI,
   nativeDoubleClick: NATIVE_DOUBLE_CLICK_TRANSFORM_ABI,
   soundDecodeRepair: SOUND_DECODE_REPAIR_TRANSFORM_ABI,
+  keyLabelRepair: KEY_LABEL_REPAIR_TRANSFORM_ABI,
 });
 
 /** One module chain a launch can select. */
@@ -106,6 +115,7 @@ export const CLIENT_VERIFICATION_STAGES = [
   "cartography",
   "nativeDoubleClick",
   "soundDecodeRepair",
+  "keyLabelRepair",
 ] as const;
 
 export type ClientVerificationStage = (typeof CLIENT_VERIFICATION_STAGES)[number];
@@ -164,6 +174,7 @@ export interface ClientVerificationPassResult {
   readonly cartography: readonly CartographySpikeBuild[];
   readonly nativeDoubleClick: readonly NativeDoubleClickBuild[];
   readonly soundDecodeRepair: readonly SoundDecodeRepairBuild[];
+  readonly keyLabelRepair: readonly KeyLabelRepairBuild[];
 }
 
 export function sameLaunch(
@@ -200,6 +211,7 @@ export async function runClientVerificationPass(
   const cartography: CartographySpikeBuild[] = [];
   const nativeDoubleClick: NativeDoubleClickBuild[] = [];
   const soundDecodeRepair: SoundDecodeRepairBuild[] = [];
+  const keyLabelRepair: KeyLabelRepairBuild[] = [];
   // Every launch starts from the same template output; derive it once.
   const templateOutputs = new Map<string, Uint8Array | null>();
 
@@ -209,6 +221,7 @@ export async function runClientVerificationPass(
     cartography: Object.freeze([...cartography]),
     nativeDoubleClick: Object.freeze([...nativeDoubleClick]),
     soundDecodeRepair: Object.freeze([...soundDecodeRepair]),
+    keyLabelRepair: Object.freeze([...keyLabelRepair]),
   });
   const report = async (complete: boolean) => {
     onLaunch(snapshot(), complete);
@@ -335,6 +348,19 @@ export async function runClientVerificationPass(
     if (repair && isSoundDecodeRepairBuild(repair.build, inputSha256)) {
       remember(soundDecodeRepair, repair.build, inputSha256, isSoundDecodeRepairBuild);
       advance(repair.output, soundDecodeRepairOutputSha256(repair.build, inputSha256));
+    }
+
+    const knownLabels = provedFor(keyLabelRepair, inputSha256, isKeyLabelRepairBuild);
+    const labelInput = bytes;
+    const labels = knownLabels
+      ? {
+          build: knownLabels,
+          output: attempt("keyLabelRepair", () => rewriteKeyLabelRepair(labelInput, knownLabels)),
+        }
+      : attempt("keyLabelRepair", () => deriveKeyLabelRepairStage(labelInput));
+    if (labels && isKeyLabelRepairBuild(labels.build, inputSha256)) {
+      remember(keyLabelRepair, labels.build, inputSha256, isKeyLabelRepairBuild);
+      advance(labels.output, keyLabelRepairOutputSha256(labels.build, inputSha256));
     }
 
     launchResults.push(Object.freeze({

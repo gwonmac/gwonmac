@@ -132,7 +132,7 @@ verified official module
   -> certified file-compatibility transform
   -> optional certified Core and Tools transform
   -> certified late stages: friend observer, Cartography, native double-click,
-     sound decode repair
+     sound decode repair, key label repair
   -> selected module for this session
 ```
 
@@ -158,8 +158,8 @@ flags, path handling, or an unrelated call makes the proof refuse.
 Each official client generation is proved once, in one verifier pass. One
 isolated utility process reads the official WASM once, checks its hash, and
 walks the whole derived chain for every release launch profile (Core and
-Tools): template, Enhancement, friends, Cartography, native double-click and
-the sound decode repair, each stage on the previous stage's output. It reports
+Tools): template, Enhancement, friends, Cartography, native double-click, the
+sound decode repair and the key label repair, each stage on the previous stage's output. It reports
 the launch that is starting first, so Play waits only for that chain. The
 process writes nothing. Known hashes take the same structural path as unknown hashes.
 
@@ -262,6 +262,21 @@ mistakes in the client's texture code:
 
 It runs in the standard diagnostic profile. `docs/diagnostics.md` explains its
 counters.
+
+## Key label repair
+
+The official client labels every letter and digit key as the next one. Its
+key-name function asks the web platform layer for a key's character, and that
+layer answers `key + 1`.
+
+`app/client/certification/key-label-repair.ts` is the last certified stage, for
+Core and Tools launches alike. It makes the answer the key itself for a letter
+or digit and zero for any other key, which selects the client's own localized
+name. The stage proves the key-name function by its relocation-aware
+fingerprint, the exact `key + 1` body behind its one call, that nothing else
+uses that body, and the numbering in the input table. Key input never passes
+through it. The stage reports no player feature; diagnostics carry
+`transforms.keyLabelRepair` and the `wasm.keyLabelRepair` gauge.
 
 ## Effective feature status
 

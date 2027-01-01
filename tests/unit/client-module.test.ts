@@ -533,6 +533,7 @@ function options(
     nativeDoubleClickCacheRoot: value.nativeDoubleClickCacheRoot,
     // The synthetic client has no decode task, so the repair has no proof.
     soundDecodeRepair: { cacheRoot: join(value.root, "sound-decode-repair"), verifyLocally: async () => null },
+    keyLabelRepair: { cacheRoot: join(value.root, "key-label-repair"), verifyLocally: async () => null },
   };
 }
 
@@ -708,6 +709,7 @@ describe("client module preparation", () => {
       // neither the double-click transform nor substitute touch input.
       nativeDoubleClick: false,
       soundDecodeRepair: false,
+      keyLabelRepair: false,
       failure: null,
     });
     await Promise.all([

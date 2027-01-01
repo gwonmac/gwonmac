@@ -49,6 +49,7 @@ function generation(wasmPath: string, size: number): ClientGeneration {
       cartography: supported,
       nativeDoubleClick: supported,
       soundDecodeRepair: supported,
+      keyLabelRepair: supported,
     },
     enhancementVerification: {
       requestedProfile: supported ? "features-7ff" : "features-001",

@@ -176,7 +176,8 @@ function isEnhancementVerification(value: unknown): boolean {
       || failureStage === "enhancement"
       || failureStage === "cartography"
       || failureStage === "native-double-click"
-      || failureStage === "sound-decode-repair")
+      || failureStage === "sound-decode-repair"
+      || failureStage === "key-label-repair")
   ) return false;
   if (value.featureVerdicts === null) return true;
   const featureVerdicts = value.featureVerdicts;

@@ -482,6 +482,7 @@ export type ClientTransforms = Readonly<{
   cartography: boolean;
   nativeDoubleClick: boolean;
   soundDecodeRepair: boolean;
+  keyLabelRepair: boolean;
 }>;
 
 export type RuntimeEnhancementFeatureVerdict = Readonly<{
@@ -500,6 +501,7 @@ export type RuntimeEnhancementVerification = Readonly<{
     | "cartography"
     | "native-double-click"
     | "sound-decode-repair"
+    | "key-label-repair"
     | null;
   featureVerdicts: Readonly<Record<
     EnhancementCapability,
