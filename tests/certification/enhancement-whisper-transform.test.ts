@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { concat, encodeCode, encodeSection, sleb, uleb, WASM_HEADER } from "../../app/main/core/wasm-binary.js";
-import { partyInviteEnqueue, whisperConfigure, whisperDrain, whisperEnqueue } from "../../app/client/certification/enhancement-whisper-transform.js";
+import { partyInviteEnqueue, whisperConfigure, whisperDrain, whisperEnqueue, whisperRefused } from "../../app/client/certification/enhancement-whisper-transform.js";
 import { WHISPER_MAILBOX as M, partyInviteLine, whisperLine } from "../../app/shared/whispers.js";
 
 const bytes = (...values: number[]) => Uint8Array.of(...values);
@@ -13,15 +13,16 @@ async function fixture() {
     section(1, concat(uleb(5), bytes(0x60, 2, 0x7f, 0x7f, 0),
       bytes(0x60, 2, 0x7f, 0x7f, 1, 0x7f), bytes(0x60, 0, 1, 0x7f), bytes(0x60, 0, 0), bytes(0x60, 6, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0))),
     section(2, concat(uleb(2), name("game"), name("send"), bytes(0, 0), name("game"), name("gate"), bytes(0, 4))),
-    section(3, bytes(4, 1, 2, 2, 3)), section(4, bytes(1, 0x70, 0, 1)), section(5, bytes(1, 0, 1)),
+    section(3, bytes(5, 1, 2, 2, 3, 3)), section(4, bytes(1, 0x70, 0, 1)), section(5, bytes(1, 0, 1)),
     section(6, concat(uleb(4), ...[0, 0, 0, 1].map(value =>
       concat(bytes(0x7f, 1, 0x41), sleb(value), bytes(0x0b))))),
-    section(7, concat(uleb(6), name("configure"), bytes(0, 2), name("enqueue"), bytes(0, 3), name("invite"), bytes(0, 4),
+    section(7, concat(uleb(7), name("refused"), bytes(0, 6), name("configure"), bytes(0, 2), name("enqueue"), bytes(0, 3), name("invite"), bytes(0, 4),
       name("drain"), bytes(0, 5), name("memory"), bytes(2, 0), name("pending"), bytes(3, 0))),
     section(9, bytes(1, 0, 0x41, 0, 0x0b, 1, 1)),
     section(10, encodeCode([whisperConfigure(0, 1, 2), whisperEnqueue(0, 1, 2, { hookGlobal: 3, dispatchType: 4 }),
       partyInviteEnqueue(0, 1, 2, { hookGlobal: 3, dispatchType: 4 }),
-      concat(uleb(0), whisperDrain(0, 1, 2, 0, { hookGlobal: 3, dispatchType: 4 }), bytes(0x0b))])),
+      concat(uleb(0), whisperDrain(0, 1, 2, 0, { hookGlobal: 3, dispatchType: 4 }), bytes(0x0b)),
+      concat(uleb(0), whisperRefused(0, 1, 2), bytes(0x0b))])),
   );
   const sent: string[] = [];
   const policy = { allowed: true };
@@ -43,6 +44,8 @@ async function fixture() {
     enqueue: instance.exports.enqueue as () => number,
     invite: instance.exports.invite as () => number,
     drain: instance.exports.drain as () => void,
+    refused: instance.exports.refused as () => void,
+    status: () => new DataView(memory.buffer).getUint32(pointer + M.status, true),
     pending: instance.exports.pending as WebAssembly.Global,
     pointer, sent, policy,
     write(line: string) {
@@ -72,6 +75,18 @@ test("whispers submit once through native chat, snapshot input, and cancel witho
   assert.equal(f.enqueue(), 0);
   f.configure(0, 0);
   assert.equal(f.pending.value, -2);
+});
+
+test("a dropped whisper reads as not sent at once, and another tool's command does not touch it", async () => {
+  const f = await fixture();
+  f.configure(f.pointer, 1);
+  f.write(whisperLine("Romi", "Ready?"));
+  assert.equal(f.enqueue(), 1);
+  assert.equal(f.status(), 1);
+  f.pending.value = -2; f.refused();
+  assert.equal(f.status(), 1);
+  f.pending.value = -7; f.refused();
+  assert.equal(f.status(), 3);
 });
 
 test("native whisper boundary refuses invalid pointers, commands, names and lengths", async () => {

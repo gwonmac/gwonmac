@@ -218,6 +218,7 @@ export function travelConfigure(
     payloadGlobalIndex,
     enabledGlobalIndex,
     TRAVEL_COMMAND,
+    GUILD_HALL_COMMAND,
   );
 }
 

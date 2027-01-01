@@ -26,6 +26,7 @@ import {
   CURSOR_TOOLBOX_COMMANDS,
   CURSOR_TOOLBOX_STORAGE,
   fixture,
+  FIXTURE_SESSION,
   manifest,
   STORAGE_ONLY,
   TARGET_ONLY,
@@ -624,6 +625,72 @@ describe("Enhancement command transform", () => {
       assert.equal(command(opcode, 4242, 0, 0, 0), 0, `opcode ${opcode}`);
     }
     assert.deepEqual(sent, [], "and nothing was sent");
+  });
+
+  it("drops a queued command when the map or the server connection is gone", () => {
+    const input = fixture();
+    const build = manifest(input);
+    const output = transformEnhancementWasm(input, build, CURSOR_TOOLBOX_COMMANDS);
+    const ran: number[] = [];
+    const messages: number[] = [];
+    const instance = new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array(output)), {
+      env: { t: (value: number) => { ran.push(value); }, c: () => {}, u: (message: number) => { messages.push(message); } },
+    });
+    const view = new DataView((instance.exports.memory as WebAssembly.Memory).buffer);
+    const call = (name: string, ...args: number[]) => (instance.exports[name] as (...args: number[]) => number)(...args);
+    assert.equal(call("enhancement_configure_travel", 128, 1), 1);
+    assert.equal(call("enhancement_configure_storage", 64, 1), 1);
+    const commands = [
+      ["enhancement_command", 31, 4242, 0, 0, 0], ["enhancement_guild_hall"], ["enhancement_open_storage"],
+    ] as const;
+    const leave = {
+      "a closed connection": [FIXTURE_SESSION.connection, 0],
+      "a loading map": [FIXTURE_SESSION.instanceType, 2],
+      "no game context": [FIXTURE_SESSION.contextRoot, 0],
+    } as const;
+    for (const [state, [address, gone]] of Object.entries(leave)) {
+      for (const [name, ...args] of commands) {
+        assert.equal(call(name, ...args), 1, `${name} is queued while the map is still there`);
+        const before = view.getUint32(address, true);
+        view.setUint32(address, gone, true);
+        ran.length = messages.length = 0;
+        call("frame", 70, 0);
+        view.setUint32(address, before, true);
+        call("frame", 71, 0);
+        assert.deepEqual([ran, messages], [[70, 71], []], `${name} with ${state} neither runs nor waits for the next map`);
+      }
+    }
+  });
+
+  it("cancels only the commands of the tool that stops", () => {
+    const input = fixture();
+    const output = transformEnhancementWasm(input, manifest(input), CURSOR_TOOLBOX_COMMANDS);
+    const ran: number[] = [];
+    const messages: number[] = [];
+    const { exports } = new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array(output)), {
+      env: { t: (value: number) => { ran.push(value); }, c: () => {}, u: (message: number) => { messages.push(message); } },
+    });
+    const call = (name: string, ...args: number[]) => (exports[name] as (...args: number[]) => number)(...args);
+    assert.equal(call("enhancement_configure_storage", 64, 1), 1);
+    assert.equal(call("enhancement_configure_travel", 128, 1), 1);
+    assert.equal(call("enhancement_open_storage"), 1);
+    assert.equal(call("enhancement_command", 0, 0, 0, 0, 0), 1, "Team Apply cancels when a run ends");
+    call("frame", 70, 0);
+    assert.deepEqual(ran, [64, 70], "the storage click still runs");
+    new Uint32Array((exports.memory as WebAssembly.Memory).buffer, 512, 4).fill(7);
+    assert.equal(call("enhancement_guild_hall"), 1);
+    assert.equal(call("enhancement_configure_travel", 0, 0), 1);
+    call("frame", 71, 0);
+    assert.deepEqual(messages, [], "Travel that was switched off does not enter the Guild Hall");
+  });
+
+  it("refuses a client whose packet builders name no single connection accessor", () => {
+    const input = fixture();
+    const build = manifest(input);
+    const withoutAccessor = { ...build.teamApply!, entries: build.teamApply!.entries.map((entry) =>
+      entry.opcode === 31 ? { ...entry, functionIndex: 11, bodySha256: build.xunlaiAction!.handler.bodySha256 } : entry) };
+    assert.throws(() => transformEnhancementWasm(input, { ...build, teamApply: withoutAccessor }, CURSOR_TOOLBOX_STORAGE),
+      /game connection accessor is not proved/u);
   });
 
   it("distinguishes native and GWonMac command packets without changing them", () => {

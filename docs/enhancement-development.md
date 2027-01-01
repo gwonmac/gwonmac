@@ -129,6 +129,23 @@ The real-client artifact test validates certification separately. Before release
 confirm submitted-offer clicks and Change Offer recovery in a developer build,
 with storage open and closed. Automated fixtures do not establish live gameplay.
 
+### Commands need a connected, loaded map
+
+All game commands wait in one mailbox until the client's own game thread takes
+them. The map can go away during that wait. The client clears its game-server
+connection as soon as the socket closes, before it unloads the map, and its
+packet sender aborts the client when there is none (`conn` in `MsgConn.cpp`).
+The renderer's readiness is then still the old one.
+
+[`enhancement-command-gate.ts`](../app/client/certification/enhancement-command-gate.ts)
+therefore asks the client again directly before a command runs: connected, and
+in an outpost or explorable area. Otherwise the command is dropped and never
+runs on the next map; a whisper or invite reports that it was not sent. The
+mailbox cannot be built without this gate. Only two commands pass it: chat
+print, which stays on this Mac, and a character switch, which checks each step
+itself. The gate finds the client's connection accessor through the certified
+packet senders. A client where they do not agree on one is refused.
+
 The renderer sends two modifier bits and owns the scratch region defined by
 [the shared contract](../app/shared/quick-item-move-contract.ts). Its 64 temporary
 move claims record source locations, source remainders, expected destination

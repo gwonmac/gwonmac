@@ -298,6 +298,9 @@ export function moduleWithManifest(value: unknown): WebAssembly.Module {
   ]));
 }
 
+/** A connected character in a loaded outpost: clear `connection` or set `instanceType` to 2 to leave it. */
+export const FIXTURE_SESSION = Object.freeze({ contextRoot: 1200, instanceType: 1248, connection: 1252 });
+
 // `hookParamType` is the WebAssembly value type of the main loop's single
 // parameter: 0x7f is i32, the signature every certified build declares. A
 // caller passes another one — 0x7e is i64 — to build the module a manifest
@@ -322,12 +325,12 @@ export function fixture(hookParamType = 0x7f): Uint8Array {
     ...env, 1, 99, 0, 1,
     ...env, 1, 117, 0, 2,
   ]);
-  // Nineteen defined functions: three hooks, three commands, the recurring
+  // Twenty defined functions: three hooks, three commands, the recurring
   // game-thread callback, packet sender, DataWindow, slash parser, and Travel
-  // producer, three exact-signature Xunlai fact readers, and the three Guild
-  // Hall certificate functions.
+  // producer, three exact-signature Xunlai fact readers, the three Guild
+  // Hall certificate functions, and the game connection accessor.
   const functions = section(3, [
-    19, 0, 1, 2, 0, 2, 3, 3, 2, 0, 4, 1, 5, 5, 5, 6, 5, 6, 6, 3,
+    20, 0, 1, 2, 0, 2, 3, 3, 2, 0, 4, 1, 5, 5, 5, 6, 5, 6, 6, 3, 6,
   ]);
   const table = section(4, [1, 0x70, 1, 5, 5]);
   const memory = section(5, [1, 1, 1, 1]);
@@ -363,7 +366,7 @@ export function fixture(hookParamType = 0x7f): Uint8Array {
     0, 0x20, 0, 0x20, 1, 0x20, 2, 0x20, 3, 0x20, 4, 0x10, 1, 0x0b,
   ];
   const ui = [0, 0x20, 0, 0x20, 1, 0x20, 2, 0x10, 2, 0x0b];
-  const command = [0, 0x41, 0, 0x1a, 0x20, 0, 0x10, 0, 0x0b];
+  const command = [0, 0x10, 22, 0x1a, 0x20, 0, 0x10, 0, 0x0b];
   // A compact real-shape skill-bar builder: packet words are written at 128,
   // then handed to the shared sender unchanged.
   const pair = [
@@ -376,7 +379,7 @@ export function fixture(hookParamType = 0x7f): Uint8Array {
       0x20, 2, 0x28, 2, ...uleb(index * 4),
       0x36, 2, ...uleb(12 + index * 4),
     ]).flat(),
-    0x41, ...sleb(999), 0x41, ...sleb(44), 0x41, ...sleb(128), 0x10, 10,
+    0x10, 22, 0x41, ...sleb(44), 0x41, ...sleb(128), 0x10, 10,
     0x0b,
   ];
   const frame = [0, 0x20, 0, 0x10, 0, 0x0b];
@@ -385,7 +388,7 @@ export function fixture(hookParamType = 0x7f): Uint8Array {
     0x41, 0, 0x41, ...sleb(65), 0x36, 2, 0,
     0x41, 0, 0x20, 0, 0x36, 2, 4,
     0x41, 0, 0x20, 1, 0x36, 2, 8,
-    0x41, 0xe7, 0x07, 0x41, 12, 0x41, 0, 0x10, 10,
+    0x10, 22, 0x41, 12, 0x41, 0, 0x10, 10,
     0x0b,
   ];
   const sender = [
@@ -400,8 +403,9 @@ export function fixture(hookParamType = 0x7f): Uint8Array {
     0, 0x41, ...sleb(600), 0x28, 2, 0, 0x0b,
   ];
   const guildProducer = [0, 0x20, 0, 0x1a, 0x20, 1, 0x1a, 0x0b];
+  const connectionAccessor = [0, 0x41, 0, 0x28, 2, ...uleb(FIXTURE_SESSION.connection), 0x0b];
   const code = section(10, [
-    19,
+    20,
     ...uleb(tick.length), ...tick,
     ...uleb(cursor.length), ...cursor,
     ...uleb(ui.length), ...ui,
@@ -421,6 +425,7 @@ export function fixture(hookParamType = 0x7f): Uint8Array {
     ...uleb(guildKeyAccessor.length), ...guildKeyAccessor,
     ...uleb(guildAreaTypeAccessor.length), ...guildAreaTypeAccessor,
     ...uleb(guildProducer.length), ...guildProducer,
+    ...uleb(connectionAccessor.length), ...connectionAccessor,
   ]);
   const unlockData = [
     0x20, 0x01, 0, 0,
@@ -428,9 +433,15 @@ export function fixture(hookParamType = 0x7f): Uint8Array {
     28, 0, 0, 0,
     ...Array.from({ length: 28 * 4 }, () => 0xff),
   ];
+  const sessionData = [...new Uint8Array(new Uint32Array([
+    1204, 0, 0, 0, 0, 0, 0, 1232, // root, then slot 6 of the context table
+    0, 1240, 0, 0, 0, 999, // game + 4, then the character with instance type 0
+  ]).buffer)];
   const data = section(11, [
-    1, 0, 0x41, ...sleb(256), 0x0b,
+    2, 0, 0x41, ...sleb(256), 0x0b,
     ...uleb(unlockData.length), ...unlockData,
+    0, 0x41, ...sleb(FIXTURE_SESSION.contextRoot), 0x0b,
+    ...uleb(sessionData.length), ...sessionData,
   ]);
   return Uint8Array.from([
     0, 97, 115, 109, 1, 0, 0, 0,
@@ -631,7 +642,7 @@ export function manifest(bytes: Uint8Array): KnownEnhancementBuild {
       },
     },
     observationBase: { layout: {
-      contextRoot: 1, agentArray: 2, gameContextSlot: 6,
+      contextRoot: FIXTURE_SESSION.contextRoot, agentArray: 2, gameContextSlot: 6,
       characterContext: 4, characterUuid: 0x64, mapId: 5, isExplorable: 6,
       currentMapId: 7, currentInstanceType: 8, playerNumber: 9,
       agentId: 10, agentX: 11, agentY: 12, agentType: 13,
@@ -640,7 +651,7 @@ export function manifest(bytes: Uint8Array): KnownEnhancementBuild {
       areaInfo: 72, areaInfoCount: 73, areaInfoStride: 74, areaInfoFlags: 75,
     } },
     playRegionObservation: { layout: {
-      contextRoot: 1, gameContextSlot: 6, characterContext: 4, characterUuid: 0x64,
+      contextRoot: FIXTURE_SESSION.contextRoot, gameContextSlot: 6, characterContext: 4, characterUuid: 0x64,
       mapId: 5, isExplorable: 6, currentMapId: 7,
       currentInstanceType: 8, playerNumber: 9,
       areaInfo: 72, areaInfoCount: 73, areaInfoStride: 74, areaInfoFlags: 75,
