@@ -235,8 +235,33 @@ client runs with its leak but otherwise unchanged. The stage reports no player
 feature; diagnostics carry `transforms.soundDecodeRepair` and the
 `wasm.soundDecodeRepair` gauge.
 
-The streaming-sound task leaks the same way at a much lower rate and is not
-repaired yet.
+The streaming task (music and ambience) keeps its decoder at `this + 72` and
+leaks the same block when it ends and each time a looping sound starts again.
+The same stage repairs it: the factory zeroes the index of a new task, both
+opens first free and zero the old index, and the destructor frees the last one.
+The proof adds the task's vtable, its size, and that these two functions and
+the decode constructor are the only callers of the open. Run on the official
+client's own code, 200 loops leak 200 blocks of 64 KiB; the repaired code keeps
+one.
+
+## Texture guard
+
+`app/renderer/gl-texture-guard.ts` wraps five GL imports and corrects two
+mistakes in the client's texture code:
+
+- The client creates a texture, reads `glGetError`, and on any error deletes
+  the texture for good. GL errors stay until they are read, so an older error
+  from another call also deletes a healthy texture. WebGL samples the missing
+  texture as opaque black. The guard reads old errors away before the storage
+  call. An error of the storage call itself still reaches the client.
+- A draw that switches the scene depth (soft particles) leaves texture unit 8
+  active. The next texture the client creates or updates is bound there. Unit 8
+  is read through a shadow sampler, so WebGL rejects every draw until the next
+  switch, and each rejected draw leaves an error for the first mistake. The
+  guard puts such a texture on unit 9, which the client does not use.
+
+It runs in the standard diagnostic profile. `docs/diagnostics.md` explains its
+counters.
 
 ## Effective feature status
 

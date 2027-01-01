@@ -173,6 +173,11 @@ export function recordRendererMetrics(
   recorder.count("cache.coalesced", value.coalesced, ownerId);
   recorder.count("gl.programQueryHits", value.glProgramQueryHits, ownerId);
   recorder.count("gl.programQueryMisses", value.glProgramQueryMisses, ownerId);
+  recorder.count("gl.strayErrors", value.glStrayErrors, ownerId);
+  recorder.count("gl.strayOutOfMemory", value.glStrayOutOfMemory, ownerId);
+  recorder.count("gl.depthUnitKept", value.glDepthUnitKept, ownerId);
+  recorder.count("gl.textureStorageRejected", value.glTextureStorageRejected, ownerId);
+  recorder.count("gl.textureStorageOutOfMemory", value.glTextureStorageOutOfMemory, ownerId);
   recorder.count("socket.rendererSendCalls", value.socketSendCalls, ownerId);
   recorder.count("socket.rendererPayloadBytes", value.socketPayloadBytes, ownerId);
   recorder.setPeak(

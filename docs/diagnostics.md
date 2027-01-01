@@ -337,6 +337,26 @@ game memory, or prove what a scene should look like. Use it to compare a clean
 and affected session at the same location, render scale, and account count.
 Do not treat one machine's clean result as proof that another GPU is healthy.
 
+## Texture creation evidence
+
+The texture guard (`docs/wasm-host.md`) counts what it sees. The counters hold
+no texture content, size, or name.
+
+| Counter | Meaning |
+| --- | --- |
+| `gl.strayErrors` | Errors an earlier call left behind, read away before a texture was created. Without the guard, each one could cost a texture. |
+| `gl.strayOutOfMemory` | The same, but the error says that the GPU has no memory. |
+| `gl.depthUnitKept` | Textures kept away from the scene depth unit. |
+| `gl.textureStorageRejected` | WebGL refused a texture the client asked for. That texture stays black. |
+| `gl.textureStorageOutOfMemory` | The GPU had no memory for a texture. That texture stays black. |
+
+For a report of black textures, read them in this order. A value in
+`gl.textureStorageOutOfMemory` or `gl.strayOutOfMemory` means GPU memory. A
+value in `gl.textureStorageRejected` means a bad request. A high
+`gl.strayErrors` with both storage counters at zero means that some draws are
+still rejected, but no texture was lost. All four at zero means that the cause
+is not texture creation.
+
 ## WASM memory evidence
 
 The renderer observes the official client's imported heap-growth boundary. It
