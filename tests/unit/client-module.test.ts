@@ -815,6 +815,13 @@ describe("client module preparation", () => {
           deletingDestructorFunctionIndex: 3,
           freeFunctionIndex: 4,
           bodySha256: ["0".repeat(64), "1".repeat(64), "2".repeat(64)],
+          stream: {
+            factoryFunctionIndex: 5,
+            startFunctionIndex: 6,
+            fillFunctionIndex: 7,
+            destructorFunctionIndex: 8,
+            bodySha256: ["4".repeat(64), "5".repeat(64), "6".repeat(64), "7".repeat(64)],
+          },
           derivations: { [inputSha256]: "3".repeat(64) },
         }),
       },
