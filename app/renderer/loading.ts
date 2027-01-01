@@ -54,7 +54,8 @@ window.gwLoading = (function (): LoadingController {
   const act = (run: () => Promise<void>): void => {
     reloadButton.disabled = true;
     quitButton.disabled = true;
-    run().catch(() => {
+    // The page goes away with the game, unless the player chose to stay or the action failed.
+    void run().catch(() => undefined).then(() => {
       reloadButton.disabled = false;
       quitButton.disabled = false;
     });

@@ -28,7 +28,7 @@ import { logEvent, stopDiagnostics } from "./diagnostics.js";
 import { INJECT_STARTUP_FAILURE } from "./fatal-exit.js";
 import { recordMainInput } from "./input-trace.js";
 import { createLauncherService } from "./launcher-service.js";
-import { onAppQuit } from "./lifecycle.js";
+import { onAppQuit, onQuitCheck } from "./lifecycle.js";
 import { MultipleAccountsController } from "./multiple-accounts-controller.js";
 import {
   installMacosCommandKeyUps,
@@ -42,6 +42,7 @@ import {
   clearBrowserCookies,
   openStartupState,
 } from "./startup-state.js";
+import { saveGameFilesOrAsk } from "./unsaved-game-files.js";
 import { createUpdaterService } from "./updater-service.js";
 import {
   flushWindowState,
@@ -208,6 +209,12 @@ export async function startApp(shell: AppShell, hostVersion: string): Promise<vo
     refreshFeatureGates: shell.refreshFeatureGates,
   });
 
+  onQuitCheck(async () => {
+    for (const win of windowRegistry.gameWindows()) {
+      if (!(await saveGameFilesOrAsk(win, "quit")).leave) return false;
+    }
+    return true;
+  });
   onAppQuit(async () => {
     const gameWindows = windowRegistry.gameWindows();
     await Promise.all(gameWindows.map(async (win) => {

@@ -456,9 +456,12 @@ visible. The native Window menu, Dock menu, and Settings command can restore it
 while games run. Closing the launcher also hides it while games run. Closing
 one game window closes only that profile. Closing the final game leaves the
 launcher available.
-Application quit saves
-all live renderer filesystems in parallel, closes sockets, stops background
-work, flushes diagnostics, and exits through one bounded cleanup path.
+Closing a game, reloading it and quitting the app save that game's files first
+(`unsaved-game-files.ts`). When a save does not finish, the player chooses:
+retry, leave without saving, or stay. A quit request and an update install ask
+this before cleanup starts, because cleanup cannot be taken back. Application
+quit then saves all live renderer filesystems in parallel, closes sockets, stops
+background work, flushes diagnostics, and exits through one bounded cleanup path.
 
 Command-Q asks the active game window to show its in-game quit-or-reload panel,
 which is the memory warning's surface (`app/renderer/memory-warning.ts`) and

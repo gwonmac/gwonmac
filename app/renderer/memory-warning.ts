@@ -192,6 +192,8 @@ export function bindMemoryWarning(
     root.hidden = true;
     (reloadButton as HTMLButtonElement).disabled = true;
     void pendingPreferenceSave.then(() => actions.reload())
+      // Still here: the player chose to keep playing.
+      .then(() => { (reloadButton as HTMLButtonElement).disabled = false; })
       .catch(() => {
         (reloadButton as HTMLButtonElement).disabled = false;
         root.hidden = false;

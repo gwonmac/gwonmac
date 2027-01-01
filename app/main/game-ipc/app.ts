@@ -51,7 +51,9 @@ export default ({ windows, host }: GameIpcInput) => ({
     appRequestQuit: channel(nothing, (win) => requestGameQuit(win)),
     // The Hub's "Quit or Reload Game…" opens the same sheet as Command-Q (HUB-001).
     appShowQuitOrReload: channel(nothing, (win) => showQuitOrReloadGame(host, win)),
-    appReloadGame: channel(asGameReloadCause, (win, cause) => host.reloadGame(win, cause)),
+    appReloadGame: channel(asGameReloadCause, async (win, cause) => {
+      await host.reloadGame(win, cause);
+    }),
     appClaimRelogIntent: channel(nothing, (win) => host.claimRelogIntent(win)),
     hubAccountsGet: channel(nothing, (win) =>
       hubAccountSnapshot(host.accounts, windows.profileForGameWindow(win))),

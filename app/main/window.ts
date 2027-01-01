@@ -50,6 +50,7 @@ import { gamePaths, preloadPath } from "./paths.js";
 import { editWindowText, runShortcut, sendRendererCommand } from "./renderer-commands.js";
 import { SHORTCUT_FEATURES } from "../shared/keyboard-shortcuts.js";
 import { isMapLayerShortcut, SHORTCUT_MAP_LAYERS, shortcutGateSettings } from "../shared/shortcut-commands.js";
+import { saveGameFilesOrAsk } from "./unsaved-game-files.js";
 import {
   installApplicationMenu,
   type AccountMenuActions,
@@ -77,7 +78,8 @@ export interface WindowHost {
   markPerformanceProblem: (win: BrowserWindow) => void;
   startCapture: (win: BrowserWindow, level: 1 | 2) => Promise<void>;
   stopCapture: (win: BrowserWindow) => Promise<void>;
-  reloadGame: (win: BrowserWindow, cause: GameReloadCause) => Promise<void>;
+  /** False when the player chose to keep playing because the game files were not saved. */
+  reloadGame: (win: BrowserWindow, cause: GameReloadCause) => Promise<boolean>;
   claimRelogIntent: (win: BrowserWindow) => boolean;
   requestQuit: (win: BrowserWindow) => void;
   prepareRendererRecovery: () => Promise<void>;
@@ -345,30 +347,7 @@ export function setOwnedWindowTitle(win: BrowserWindow, title: string): void {
 
 async function closeProfileWindowOnce(win: BrowserWindow): Promise<void> {
   const diagnosticOwnerId = windowRegistry.requireDiagnosticOwnerForWindow(win);
-  while (!win.isDestroyed()) {
-    const outcome = await sendRendererCommand(win, { type: "filesystem.sync" });
-    if (outcome === "completed") break;
-
-    let response: number;
-    try {
-      response = (await dialog.showMessageBox(win, {
-        type: "warning",
-        buttons: ["Retry", "Close Without Saving", "Cancel"],
-        defaultId: 2,
-        cancelId: 2,
-        noLink: true,
-        message: "This account could not finish saving",
-        detail:
-          "Keep the account open and retry, or close it knowing that recent game files may be lost.",
-      })).response;
-    } catch (error) {
-      console.error("profile close confirmation failed", errorCode(error));
-      return;
-    }
-    if (response === 0) continue;
-    if (response !== 1) return;
-    break;
-  }
+  if (!(await saveGameFilesOrAsk(win, "close")).leave) return;
   if (win.isDestroyed()) return;
   try {
     await flushWindowState(win);

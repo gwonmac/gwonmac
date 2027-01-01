@@ -2,12 +2,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { BrowserWindow } from "electron";
-import { GameReloader } from "../../app/main/game-reload.js";
+import { GameReloader, type GameReloadDependencies } from "../../app/main/game-reload.js";
 import { DEFAULT_SETTINGS } from "../../app/shared/settings/index.js";
 
 function fixture(options: Readonly<{
   autoRelog?: boolean;
   settingsError?: Error;
+  save?: Awaited<ReturnType<GameReloadDependencies["save"]>>;
 }> = {}) {
   let routingId = 10;
   let loads = 0;
@@ -39,7 +40,7 @@ function fixture(options: Readonly<{
         : undefined;
       events.push({ k: event.k, ...(reason === undefined ? {} : { reason }) });
     },
-    sync: async () => "completed",
+    save: async () => options.save ?? { leave: true, outcome: "completed" },
     async load() {
       loads += 1;
       routingId += 1;
@@ -84,4 +85,12 @@ test("a plain reload records both the renderer restart and disabled automatic re
     { k: "gameReload.loaded" },
     { k: "relog.skipped", reason: "disabled" },
   ]);
+});
+
+test("a player who stays after a failed save keeps the connected game", async () => {
+  const { reloader, win, loads, socketCloses } = fixture({ save: { leave: false, outcome: "failed" } });
+  assert.equal(await reloader.reload(win, "menu"), false);
+  assert.equal(loads(), 0);
+  assert.equal(socketCloses(), 0);
+  assert.equal(reloader.claimRelogIntent(win), false);
 });

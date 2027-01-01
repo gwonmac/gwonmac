@@ -19,7 +19,7 @@ import {
 import type { PreferencesCoordinator } from "./core/preferences-coordinator.js";
 import type { SocketManager } from "./core/sockets.js";
 import { logEvent } from "./diagnostics.js";
-import { onAppQuit, runQuitCleanup } from "./lifecycle.js";
+import { mayQuit, onAppQuit, runQuitCleanup } from "./lifecycle.js";
 import { resetGameInput } from "./renderer-commands.js";
 import { windowRegistry } from "./window-registry.js";
 
@@ -117,6 +117,7 @@ export function createUpdaterService(input: Readonly<{
         });
         if (response !== 0) return;
       }
+      if (!(await mayQuit())) return;
       await runQuitCleanup();
       if (!updater.quitAndInstall()) app.exit(1);
     })().finally(() => {

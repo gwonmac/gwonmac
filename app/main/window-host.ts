@@ -19,7 +19,7 @@ import {
   stopDiagnosticCaptureForWindow,
 } from "./diagnostics.js";
 import { GameReloader } from "./game-reload.js";
-import { sendRendererCommand } from "./renderer-commands.js";
+import { saveGameFilesOrAsk } from "./unsaved-game-files.js";
 import { reportVisualProblem } from "./visual-problem-report.js";
 import {
   RENDERER_URL,
@@ -44,7 +44,7 @@ export function createWindowHost(input: Readonly<{
     diagnosticOwner: (win) =>
       windowRegistry.requireDiagnosticOwnerForWindow(win),
     record: logEvent,
-    sync: (win) => sendRendererCommand(win, { type: "filesystem.sync" }),
+    save: (win) => saveGameFilesOrAsk(win, "reload"),
     load: (win, url) => win.loadURL(url),
     rendererUrl: RENDERER_URL,
   });
