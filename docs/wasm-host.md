@@ -331,6 +331,16 @@ hands to WebGL. Four mistakes:
 
 It runs in the standard diagnostic profile.
 
+## Line guard
+
+`app/renderer/gl-line-guard.ts` draws the boxes and grab handles that the
+client shows while the player arranges the interface (Options, Interface). The
+client sends each side as a triangle whose last two corners are the same point.
+Direct3D 9 can draw triangles as their edges only, which shows such a side as a
+line. WebGL cannot, and a triangle without an area covers no pixel. The guard
+recognises the exact corner list when the client uploads it, and draws the
+sides as lines, one device pixel wide. Other draws pass through unchanged.
+
 ## Key label repair
 
 The official client labels every letter and digit key as the next one. Its

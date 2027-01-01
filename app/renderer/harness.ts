@@ -572,6 +572,7 @@ let host: typeof import('./graphics.js') &
   typeof import('./gl-texture-guard.js') &
   typeof import('./audio-resume.js') &
   typeof import('./gl-shader-guard.js') &
+  typeof import('./gl-line-guard.js') &
   typeof import('./filesystem.js') &
   typeof import('./input.js') &
   typeof import('./input-trace.js') &
@@ -656,6 +657,7 @@ Module = {
     if (glOverridesEnabled) {
       host.installGlTextureGuard({ imports, log });
       host.installGlShaderGuard(WebGL2RenderingContext.prototype);
+      host.installGlLineGuard(WebGL2RenderingContext.prototype);
     }
     const memoryAttribution = host.installWasmMemoryAttribution({
       imports,
@@ -1309,6 +1311,7 @@ function loadGlue(isProxyRouteLabel: (route: string) => boolean) {
       glTextureGuard,
       audioResume,
       glShaderGuard,
+      glLineGuard,
       filesystem,
       input,
       inputTraceModule,
@@ -1337,6 +1340,7 @@ function loadGlue(isProxyRouteLabel: (route: string) => boolean) {
       import('./gl-texture-guard.js'),
       import('./audio-resume.js'),
       import('./gl-shader-guard.js'),
+      import('./gl-line-guard.js'),
       import('./filesystem.js'),
       import('./input.js'),
       import('./input-trace.js'),
@@ -1365,6 +1369,7 @@ function loadGlue(isProxyRouteLabel: (route: string) => boolean) {
       ...glTextureGuard,
       ...audioResume,
       ...glShaderGuard,
+      ...glLineGuard,
       ...filesystem,
       ...input,
       ...inputTraceModule,
