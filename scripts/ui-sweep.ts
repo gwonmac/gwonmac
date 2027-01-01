@@ -117,6 +117,15 @@ const SURFACES: readonly Surface[] = [
         await page.mouse.move(0, 0); // so the selected row shows selection, not hover
         await page.waitForTimeout(300);
       } },
+      // Saving a build whose name another template in the game already has.
+      { name: "build-name-taken", path: "/?template-taken", open: async (page: Page) => {
+        await page.locator("#builds-library-tab").click();
+        await page.locator("#library-items .library-row").first().click();
+        await page.getByRole("button", { name: "Export build" }).click();
+        await page.getByRole("button", { name: "Save to Guild Wars" }).click();
+        await page.locator(".template-name-taken").waitFor();
+        await page.waitForTimeout(300);
+      } },
       // The elite planner over a blank map: finding a skill, the classes, one skill, My list, and the area's list.
       { name: "elite-find", path: "/?elites", open: elitePlanner() },
       { name: "elite-classes", path: "/?elites", open: elitePlanner(".elite-class-button") },

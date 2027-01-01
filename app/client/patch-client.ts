@@ -90,7 +90,6 @@ export interface PatchUpdateResult {
   manifest: Manifest;
   fingerprint: string;
   published: boolean;
-  blocked: boolean;
 }
 
 export class PatchClient {
@@ -427,7 +426,6 @@ export class PatchClient {
 
   /** Fetch and publish one verified JSPI client generation; never assembles Gw.snapshot. */
   async update(options?: {
-    blockedFingerprint?: string | null;
     signal?: AbortSignal;
   }): Promise<PatchUpdateResult> {
     const signal = options?.signal;
@@ -451,17 +449,6 @@ export class PatchClient {
         () => false,
       ));
     signal?.throwIfAborted();
-    if (
-      fingerprint === options?.blockedFingerprint &&
-      previousGeneration.valid
-    ) {
-      return {
-        manifest: mf,
-        fingerprint,
-        published: false,
-        blocked: true,
-      };
-    }
     const artifacts: {
       name: string;
       entry: ManifestFileEntry;
@@ -501,7 +488,6 @@ export class PatchClient {
         manifest: mf,
         fingerprint,
         published: false,
-        blocked: false,
       };
     }
 
@@ -656,7 +642,6 @@ export class PatchClient {
       manifest: mf,
       fingerprint,
       published: true,
-      blocked: false,
     };
   }
 }

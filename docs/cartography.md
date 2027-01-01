@@ -212,13 +212,35 @@ offline tests install each retained client's roots, populate only that
 layout's globals, and execute the compiled kernel.
 A successful Enhancement proof does not prove these separate Maps boundaries.
 
-Textures are published from the application's animation frame, outside the
-client's own frame. The client can suspend while flushing its graphics queue.
+Textures are published from the application's animation frame. It can fire while
+the client is suspended inside its own frame, also while it flushes its graphics queue.
 Creating or retexturing a model can start another flush, which asserts
 `m_queueFlushing == GR_QUEUES` in `GrDev.cpp`. Every publisher first checks the
 certified current device and queue phase, including before its first upload.
 A missing device or an active flush reports busy without changing native state.
 The host keeps the current artwork and retries on a later frame.
+
+The queue check alone is not enough, because withdrawing artwork also changes
+native state. A Compass hide, a HUD reset, and a HUD label change each empty the
+client's list of cached draws. The client walks that list while it draws, and it
+can suspend inside the walk. If the list is emptied in that gap, the client
+aborts with `index < m_count` (`Array.h:587`) when it continues.
+[`client-frame.ts`](../app/renderer/client-frame.ts) therefore holds these calls
+back until the client's frame has ended. `client-exit.ts` drives the main loop
+and reports the start and end of each run. Compass and map publishes wait for the next
+update; withdrawals and HUD changes run once, right after the frame. After an
+abort nothing runs. `tests/client-artifact/native-frame-draw-list.test.ts` shows
+the abort with the client's own functions.
+
+Map publishes and withdrawals follow the same rule for a second reason. A publish
+flushes the client's graphics queue. In the middle of a frame that queue can hold
+draws whose textures are still on disk. The client may wait for the file, because
+its main loop runs as a promise. A plain call from our code may not: the browser
+refuses it, the flush stops halfway, and the client's next flush fails its check
+`m_queueFlushing == GR_QUEUES`.
+
+The client's own browser callbacks need no such rule. Mouse, key, touch, wheel and
+focus handlers only add a record to the input queue, which the main loop reads.
 
 Guild Wars asserts `m_renderRefCount == 0` in
 `GrModel.cpp` when a retained model is retextured while its renderer still
@@ -230,7 +252,12 @@ each transform's exact function proof.
 
 Mission and World Map cache artwork in world coordinates, with a margin around
 the visible rectangle. Small pans reuse it. Zoom moves it continuously through
-the native camera; raster detail changes in eighth-octave steps. Textures are
+the native camera and stretches the texture that is there. Nothing is painted
+while the scale changes: a repaint holds the game for tens of milliseconds. When
+the texture no longer covers the view, or is stretched to more than twice its
+size, the map shows no artwork for the rest of the zoom. One sharp repaint
+follows when the scale has held still for 150 ms, with raster detail in
+eighth-octave steps. Textures are
 bounded to 2048 pixels per edge. Hover and Shift inspection use independent
 small textures, so moving the pointer does not rebuild terrain or remaining
 markers. Closing a map withdraws its drawing. As on the Compass, a model that

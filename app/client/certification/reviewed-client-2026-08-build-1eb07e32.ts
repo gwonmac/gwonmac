@@ -136,6 +136,12 @@ const BUILD: KnownEnhancementBuild = Object.freeze({
       cursorTextureType: 0x0c,
       cursorTextureWidth: 0x14,
       cursorTextureHeight: 0x18,
+      cursorOwner: 0x5a1668,
+      cursorHovered: 0x5a16fc,
+      cursorButtons: 0x5a16f0,
+      cursorDefaultArt: 0x5a15b0,
+      cursorElementSlot: 0x44,
+      cursorArtPending: 0x10,
     }),
   }),
   // Everything a team apply needs, and nothing else. Kick was sent first,
@@ -676,6 +682,7 @@ const BUILD: KnownEnhancementBuild = Object.freeze({
     storageFrameHash: 0x8a02_f1b2,
     tradeCartFrameHash: 0x72f7_171f,
     tradeDialogFrameHash: 0xbea6_724c,
+    tradeViewFrameHash: 0xb4c0_86cd,
   }),
   skillCooldownObservation: Object.freeze({
     // #8704 is the unique bounded Skillbar row/slot reader. It reads the

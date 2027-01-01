@@ -24,8 +24,12 @@ export type HeldKey = {
   metaKey: boolean;
 };
 
-export const isMovementKey = (code: string): boolean =>
+const isMovementKey = (code: string): boolean =>
   /^Key[WASD]$/u.test(code);
+
+/** Keys that open, leave, or edit a text field rather than act in the game. */
+export const isTextEntryKey = (code: string): boolean =>
+  /^(?:Enter|NumpadEnter|Escape|Tab|Backspace|Delete)$/u.test(code);
 
 /** The three modifiers Guild Wars tracks. Command is not one of them. */
 export type HeldModifier = 'ctrl' | 'shift' | 'alt';

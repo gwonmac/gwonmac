@@ -1,9 +1,9 @@
 /**
  * The canonical Multiple Accounts template library and its three-way merge.
  *
- * Each shared window receives an in-memory baseline at launch. On close, its
- * current projection is compared with that baseline and the latest canonical
- * library. Unrelated edits combine; a concurrent edit beats a stale deletion;
+ * Each shared window receives an in-memory baseline at launch. After each
+ * template change and on close, its current projection is compared with that
+ * baseline and the latest canonical library. Unrelated edits combine; a concurrent edit beats a stale deletion;
  * and two different edits to one path are both retained under stable conflict
  * names. The canonical library is the sole durable commit. Single Account data
  * never enters this owner except as an explicit setup snapshot.
@@ -70,9 +70,6 @@ export async function saveAccountTemplateLibrary(
 }
 
 const pathKey = (filePath: string) => filePath.normalize("NFC").toLowerCase();
-const entriesByPath = (entries: readonly TemplateExportEntry[]) =>
-  new Map(entries.map((entry) => [pathKey(entry.path), entry]));
-
 /** The logical projection shape used to recognise an identical close retry. */
 export function normaliseAccountTemplateProjection(
   entries: readonly TemplateExportEntry[],
@@ -111,6 +108,28 @@ function conflictPath(path: string, occupied: ReadonlySet<string>): string {
   throw new AppError("bad_multi_workspace", "too many template conflicts");
 }
 
+/**
+ * Entries under the library's identity, which ignores letter case and Unicode form. The game's
+ * folder does not ignore them: when two of its names are one identity with different contents,
+ * the later one gets a conflict name, so neither is dropped.
+ */
+function entriesByPath(entries: readonly TemplateExportEntry[]): Map<string, TemplateExportEntry> {
+  const occupied = new Set(entries.map((entry) => pathKey(entry.path)));
+  const result = new Map<string, TemplateExportEntry>();
+  for (const entry of entries) {
+    const key = pathKey(entry.path);
+    const held = result.get(key);
+    if (held === undefined || held.contents === entry.contents) {
+      result.set(key, entry);
+      continue;
+    }
+    const path = conflictPath(entry.path, occupied);
+    occupied.add(pathKey(path));
+    result.set(pathKey(path), { path, contents: entry.contents });
+  }
+  return result;
+}
+
 /** Merge one profile projection against the checkpoint it was launched with. */
 export function reconcileAccountTemplates(
   baseEntries: readonly TemplateExportEntry[],
@@ -147,19 +166,34 @@ export function reconcileAccountTemplates(
     .sort((left, right) => left.path.localeCompare(right.path));
 }
 
-type ReadySession = Readonly<{
-  status: "ready";
+/**
+ * The library a launch gives the game's folder: the stored one, plus what the folder holds and no
+ * save ever delivered (a crash, a forced quit, a failed save). Without this the launch would
+ * delete those templates. `received` is what the folder last had in common with the library: an
+ * entry that is unchanged since then and gone from the library was deleted by another account,
+ * and stays deleted. Returns `library` itself when there is nothing to add.
+ */
+export function withUnsavedTemplates(
+  library: AccountTemplateLibrary,
+  received: readonly TemplateExportEntry[],
+  folder: readonly TemplateExportEntry[],
+): AccountTemplateLibrary {
+  const identity = (entry: TemplateExportEntry) => JSON.stringify([pathKey(entry.path), entry.contents]);
+  const delivered = new Set([...library.entries, ...received].map(identity));
+  const unsaved = parseTemplateEntries(folder).filter((entry) => !delivered.has(identity(entry)));
+  if (unsaved.length === 0) return library;
+  return {
+    revision: library.revision + 1,
+    entries: reconcileAccountTemplates([], library.entries, unsaved),
+  };
+}
+
+type TemplateSession = Readonly<{
+  /** What this window last loaded or saved: the base its next save is compared with. */
   base: readonly TemplateExportEntry[];
+  /** The last save replaced the library file, but the disk did not confirm it. */
+  unconfirmed: boolean;
 }>;
-
-type SubmittedSession = Readonly<{
-  submitted: readonly TemplateExportEntry[];
-  merged: AccountTemplateLibrary;
-}>;
-
-type CommittedSession = SubmittedSession & Readonly<{ status: "committed" }>;
-type UnconfirmedSession = SubmittedSession & Readonly<{ status: "unconfirmed" }>;
-type TemplateSession = ReadySession | CommittedSession | UnconfirmedSession;
 
 export interface AccountTemplateSessionPersistence {
   /** Null when the stored library is damaged; the next publication replaces it. */
@@ -168,21 +202,20 @@ export interface AccountTemplateSessionPersistence {
 }
 
 /**
- * One three-way merge generation per concrete game window.
+ * One merge base per concrete game window.
  *
- * A renderer reload calls `begin` again after replacing its projection. Until
- * then, a changed second submission is not mergeable: the renderer never
- * received the conflict names or concurrent additions in the merged result.
- * This removes the second durable owner; it does not journal last-minute edits,
- * so a true disk failure during close or app quit remains best-effort.
+ * A window saves shortly after each template change and again when it closes, so each save moves
+ * the base to what the window then had. Entries another window added are in neither the base nor
+ * the submission, so they stay; the window itself receives them at its next launch. A renderer
+ * reload calls `begin` again after replacing its projection.
  */
 export class AccountTemplateSessions<Owner extends object> {
   readonly #sessions = new WeakMap<Owner, TemplateSession>();
 
   begin(owner: Owner, library: AccountTemplateLibrary): void {
     this.#sessions.set(owner, {
-      status: "ready",
       base: normaliseAccountTemplateProjection(library.entries),
+      unconfirmed: false,
     });
   }
 
@@ -194,75 +227,39 @@ export class AccountTemplateSessions<Owner extends object> {
     owner: Owner,
     entries: readonly TemplateExportEntry[],
     persistence: AccountTemplateSessionPersistence,
-  ): Promise<AccountTemplateLibrary> {
+  ): Promise<void> {
     const session = this.#sessions.get(owner);
     if (!session) {
       throw new Error("Shared templates must load before they can be saved");
     }
     const submitted = normaliseAccountTemplateProjection(entries);
-
-    if (session.status === "committed") {
-      if (sameProjection(session.submitted, submitted)) return session.merged;
-      throw new Error(
-        "Shared templates changed after this window synchronized; reload before saving again",
-      );
-    }
-
-    if (session.status === "unconfirmed") {
-      if (!sameProjection(session.submitted, submitted)) {
-        throw new Error(
-          "Shared template publication is unconfirmed; reload before saving changed templates",
-        );
-      }
-      const latest = await persistence.loadLatest() ?? session.merged;
-      try {
-        // The first rename happened. Re-publish the latest canonical value,
-        // rather than merging the same local delta twice, so another window's
-        // later commit cannot be erased while confirming directory durability.
-        const confirmed = await persistence.publish(latest);
-        this.#sessions.set(owner, {
-          status: "committed",
-          submitted: session.submitted,
-          merged: confirmed,
-        });
-        return confirmed;
-      } catch {
-        // The original publication is still active but not confirmed durable.
-        // Both ordinary and post-rename retry failures keep this state closed
-        // to changed submissions.
-        throw new Error(
-          "Shared template publication is still unconfirmed; reload before retrying",
-        );
-      }
-    }
+    const unchanged = sameProjection(session.base, submitted);
+    if (unchanged && !session.unconfirmed) return;
 
     const latest = await persistence.loadLatest();
-    // With no readable library to merge into, this window's templates are all of it.
-    const merged: AccountTemplateLibrary = latest === null
-      ? { revision: 1, entries: submitted }
-      : {
-          revision: latest.revision + 1,
-          entries: reconcileAccountTemplates(session.base, latest.entries, submitted),
-        };
+    let next: AccountTemplateLibrary;
+    if (latest === null) {
+      // With no readable library to merge into, this window's templates are all of it.
+      next = { revision: 1, entries: submitted };
+    } else if (unchanged) {
+      // Publish the latest library again to confirm it, including what another window added since.
+      next = latest;
+    } else {
+      next = {
+        revision: latest.revision + 1,
+        entries: reconcileAccountTemplates(session.base, latest.entries, submitted),
+      };
+    }
     try {
-      const committed = await persistence.publish(merged);
-      this.#sessions.set(owner, {
-        status: "committed",
-        submitted,
-        merged: committed,
-      });
-      return committed;
+      await persistence.publish(next);
     } catch (error) {
+      // After the rename the library already holds this save; before it, the base stays as it was
+      // and the same changes are merged again.
       if (error instanceof AtomicPublicationUnconfirmedError) {
-        this.#sessions.set(owner, {
-          status: "unconfirmed",
-          submitted,
-          merged,
-        });
+        this.#sessions.set(owner, { base: submitted, unconfirmed: true });
       }
-      // A failure before rename leaves the ready session retryable. A failure
-      // after rename has stored enough identity for one safe confirmation.
       throw error;
     }
+    this.#sessions.set(owner, { base: submitted, unconfirmed: false });
   }
 }

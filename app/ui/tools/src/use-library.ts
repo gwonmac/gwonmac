@@ -34,6 +34,7 @@ import {
 import { resolveTeamApplyPlan } from "../../../shared/builds/team-apply";
 import type { TeamApplyEvent } from "../../../shared/builds/team-apply-runner";
 import { captureParty } from "../../../shared/builds/live-party";
+import type { TemplateTakenChoice } from "../../../shared/tools-bundle-contracts";
 import type { ToolsHost } from "./host";
 import {
   searchLibrary,
@@ -43,6 +44,7 @@ import {
   type LibraryItem,
   type Team,
 } from "./model";
+import { createLibraryDrafts } from "./library-drafts";
 import { createLibraryStore } from "./use-library-store";
 import { useNotice } from "./use-notice";
 
@@ -161,6 +163,7 @@ export function useLibrary(host: ToolsHost) {
     selectedId,
     notice: showNotice,
   });
+  const drafts = createLibraryDrafts(host.keepDraft);
   const canUndo = computed(() => undoStack.value.length > 0);
 
   const selectKind = (next: LibraryItem["kind"]) => {
@@ -597,11 +600,11 @@ export function useLibrary(host: ToolsHost) {
     return captured;
   };
 
-  const publish = async (build: Build) => {
+  const publish = async (build: Build, whenTaken?: TemplateTakenChoice) => {
     saving.value = true;
     try {
-      const result = await host.publishBuild(build);
-      showNotice(`Template written: ${result.fileName}`);
+      const result = await host.publishBuild(build, whenTaken);
+      if ("fileName" in result) showNotice(`Template written: ${result.fileName}`);
       return result;
     } catch (cause) {
       showNotice(cause instanceof Error ? cause.message : "The template could not be saved.", "error");
@@ -731,11 +734,29 @@ export function useLibrary(host: ToolsHost) {
     showNotice("Fixture data restored.");
   };
 
+  /** What the last session left unsaved: team notes are saved now, a build opens with its draft. */
+  const returnDrafts = async ({ teams, builds }: BuildLibrary) => {
+    const typed = new Map(teams.flatMap(({ id, notes }) => {
+      const kept = drafts.teamNotes(id);
+      return kept === null || kept === notes ? [] : [[id, kept] as const];
+    }));
+    if (typed.size > 0 && await commit("Team notes saved", (current) => ({
+      ...current,
+      teams: current.teams.map((team) => ({ ...team, notes: typed.get(team.id) ?? team.notes })),
+    }))) typed.forEach((_, id) => drafts.forget(id));
+    const draft = builds.find((build) => drafts.build(build) !== null);
+    if (!draft) return;
+    kind.value = "build";
+    selectedId.value = draft.id;
+  };
+
   onMounted(async () => {
     try {
       const loaded = await host.loadLibrary();
       library.value = loaded.library;
       selectedId.value = loaded.library.teams[0]?.id ?? "";
+      drafts.load(loaded.drafts ?? []);
+      await returnDrafts(loaded.library);
       if (loaded.recovered) {
         showNotice("The damaged library was preserved and a new empty library opened.", "warning");
       } else if (loaded.skillProblem) {
@@ -764,7 +785,7 @@ export function useLibrary(host: ToolsHost) {
     applyUnavailable: host.applyUnavailable,
     publishUnavailable: host.publishUnavailable,
     findElite: host.findElite,
-    library, loading, saving, applying, error, notice, skillProblem, applyStatus, kind, selectedId, query, tag,
+    drafts, library, loading, saving, applying, error, notice, skillProblem, applyStatus, kind, selectedId, query, tag,
     items, tags, selectedBuild, selectedTeam, canUndo, selectKind,
     select: (next: LibraryItem) => {
       kind.value = next.kind;

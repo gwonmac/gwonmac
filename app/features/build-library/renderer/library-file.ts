@@ -12,6 +12,7 @@ export function createLibraryFile(channels: BuildLibraryNativeApi["buildLibrary"
   return Object.freeze({
     load: () => channels.get(),
     save: (library) => channels.set(library),
+    draft: (change) => channels.draft(change),
   });
 }
 

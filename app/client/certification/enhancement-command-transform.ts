@@ -3,6 +3,7 @@
  * It emits bounded mailbox builders without owning the surrounding module transform.
  */
 import { concat, sleb, uleb } from "../../main/core/wasm-binary.js";
+import type { CommandGate } from "./enhancement-command-gate.js";
 
 const COMMAND_ARGS = 4;
 const STORAGE_COMMAND = -1;
@@ -51,7 +52,7 @@ export function configureLocalAction(
   pendingGlobalIndex: number,
   payloadGlobalIndex: number,
   enabledGlobalIndex: number,
-  command: number,
+  ...commands: number[]
 ): Uint8Array {
   return concat(
     uleb(0),
@@ -60,10 +61,13 @@ export function configureLocalAction(
     Uint8Array.of(0x20), uleb(1), Uint8Array.of(0x45, 0x45, 0x71),
     Uint8Array.of(0x24), uleb(enabledGlobalIndex),
     Uint8Array.of(0x23), uleb(enabledGlobalIndex), Uint8Array.of(0x45, 0x04, 0x40),
-    Uint8Array.of(0x23), uleb(pendingGlobalIndex),
-    Uint8Array.of(0x41), sleb(command), Uint8Array.of(0x46, 0x04, 0x40),
-    Uint8Array.of(0x41), sleb(0), Uint8Array.of(0x24), uleb(pendingGlobalIndex),
-    Uint8Array.of(0x0b, 0x0b),
+    ...commands.map((command) => concat(
+      Uint8Array.of(0x23), uleb(pendingGlobalIndex),
+      Uint8Array.of(0x41), sleb(command), Uint8Array.of(0x46, 0x04, 0x40),
+      Uint8Array.of(0x41), sleb(0), Uint8Array.of(0x24), uleb(pendingGlobalIndex),
+      Uint8Array.of(0x0b),
+    )),
+    Uint8Array.of(0x0b),
     Uint8Array.of(0x41), sleb(1), Uint8Array.of(0x0b),
   );
 }
@@ -212,8 +216,10 @@ export function commandEnqueue(
     uleb(0),
     Uint8Array.of(0x20), uleb(0),
     Uint8Array.of(0x45, 0x04, 0x40),
+    // Team opcodes are positive. A waiting command of another tool is not ours to cancel.
+    Uint8Array.of(0x23), uleb(pendingGlobalIndex), Uint8Array.of(0x41), sleb(0), Uint8Array.of(0x4a, 0x04, 0x40),
     Uint8Array.of(0x41), sleb(0),
-    Uint8Array.of(0x24), uleb(pendingGlobalIndex),
+    Uint8Array.of(0x24), uleb(pendingGlobalIndex), Uint8Array.of(0x0b),
     Uint8Array.of(0x41), sleb(1),
     Uint8Array.of(0x0f, 0x0b),
     Uint8Array.of(0x23), uleb(pendingGlobalIndex),
@@ -237,8 +243,16 @@ export function commandEnqueue(
   );
 }
 
-/** Runs queued commands only from the certified game-owned frame boundary. */
+/**
+ * Runs queued commands only from the certified game-owned frame boundary.
+ * `sessionFree` holds the only branches that may run without a loaded, connected
+ * map. Every other command is dropped there: the player can click again, while
+ * the client would abort.
+ */
 export function commandDrain(
+  gate: CommandGate,
+  sessionFree: Uint8Array,
+  refused: Uint8Array,
   entries: readonly CommandEntry[],
   pendingGlobalIndex: number,
   argumentGlobalBase: number,
@@ -249,12 +263,17 @@ export function commandDrain(
   }> | null,
   storage: Readonly<{ functionIndex: number; payloadGlobalIndex: number }> | null,
   travelBranch: Uint8Array | null,
-  characterBranch: Uint8Array | null,
   quickItemMoveBranch: Uint8Array | null,
-  resignBranch: Uint8Array | null = null,
+  chatBranch: Uint8Array | null = null,
 ): Uint8Array {
   return concat(
     uleb(0),
+    Uint8Array.of(0x23), uleb(pendingGlobalIndex), Uint8Array.of(0x45, 0x04, 0x40, 0x0f, 0x0b),
+    sessionFree,
+    gate.ready, Uint8Array.of(0x45, 0x04, 0x40),
+    refused,
+    Uint8Array.of(0x41), sleb(0), Uint8Array.of(0x24), uleb(pendingGlobalIndex),
+    Uint8Array.of(0x0f, 0x0b),
     ...(storage
       ? [concat(
           Uint8Array.of(0x23), uleb(pendingGlobalIndex),
@@ -265,9 +284,8 @@ export function commandDrain(
           Uint8Array.of(0x0f, 0x0b),
         )]
       : []),
-    ...(resignBranch ? [resignBranch] : []),
+    ...(chatBranch ? [chatBranch] : []),
     ...(travelBranch ? [travelBranch] : []),
-    ...(characterBranch ? [characterBranch] : []),
     ...(quickItemMoveBranch ? [quickItemMoveBranch] : []),
     ...entries.map((entry) => concat(
       Uint8Array.of(0x23), uleb(pendingGlobalIndex),

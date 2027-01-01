@@ -206,3 +206,10 @@ export function failureDetail(code?: string | null): string {
   const footer = `Error code: ${code}`;
   return suggestReport(code) ? `${REPORT_HINT} · ${footer}` : footer;
 }
+
+/** Game files that could not be saved during play, and the message when that is over. */
+export function savingCopy(failing: boolean): string {
+  return failing
+    ? 'Guild Wars cannot save your newest settings and templates. Check the free space on your Mac. Saving is tried again every 30 seconds.'
+    : 'Your newest settings and templates are saved again.';
+}

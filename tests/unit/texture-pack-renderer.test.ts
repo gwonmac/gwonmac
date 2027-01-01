@@ -7,6 +7,7 @@ import {
   texmodRawHash,
 } from "../../app/renderer/controller-prompt-texture.js";
 import { installTexturePack } from "../../app/renderer/texture-pack.js";
+import type { TextureImports } from "../../app/renderer/texture-upload-interceptor.js";
 
 /** Installs a one-pixel pack and returns what one RGBA upload from heap offset `pointer` sent to GL. */
 function uploadOnePixel(original: Uint8Array, replacement: Uint8Array, pointer: number, order?: "swap-red-blue") {
@@ -68,6 +69,25 @@ test("replaces exact compressed DXT blocks and restores client memory", () => {
   env.glCompressedTexImage2D(0x0de1, 0, 0x83f1, 4, 4, 0, 8, 32);
   assert.deepEqual(uploaded, [...replacement]);
   assert.deepEqual([...heap.subarray(32, 40)], [...original]);
+});
+
+test("does not read the pixels of a picture whose size is not in the pack", () => {
+  const size = 2048;
+  const pixels = new Proxy(new Uint8Array(size * size * 4), {
+    get: (bytes, key) => key === "byteLength" ? bytes.byteLength : assert.fail("the pixels were read"),
+  });
+  const heap = { byteLength: size * size * 4 + 32, subarray: () => pixels } as unknown as Uint8Array;
+  let uploads = 0;
+  const env = { glBindTexture: () => undefined, glTexImage2D: () => void (uploads += 1) } as NonNullable<TextureImports["env"]>;
+  installTexturePack({
+    imports: { env },
+    module: { HEAPU8: heap },
+    entries: [{ target: 1, width: 64, height: 64, levels: [new Uint8Array(64 * 64 * 4)] }],
+    log: () => undefined,
+  });
+  env.glBindTexture!(0x0de1, 9);
+  env.glTexImage2D!(0x0de1, 0, 0x1908, size, size, 0, 0x1908, 0x1401, 32);
+  assert.equal(uploads, 1);
 });
 
 test("uses a red-blue swap only to identify a Direct3D hash", () => {

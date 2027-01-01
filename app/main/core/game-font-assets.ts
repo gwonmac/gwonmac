@@ -91,6 +91,8 @@ export class GameFontAssets {
     if (existing) return existing;
     const result = this.convert(role).catch(() => {
       this.refusalCode = "read-or-format";
+      // The read can work the next time a window asks; only an archive without the font is final.
+      this.results.delete(role);
       return null;
     });
     this.results.set(role, result);

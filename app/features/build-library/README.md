@@ -3,7 +3,7 @@ The Build Library keeps your skill builds and hero teams in one place, so you ca
 ### Use it
 1. Press <kbd>⌘</kbd> <kbd>B</kbd>.
 2. Choose **Import build** and paste a template code, or open a build you saved.
-3. Choose **Save to Guild Wars** to add it to the game’s template list.
+3. Choose **Save to Guild Wars** to add it to the game’s template list. If Guild Wars already has a different build with that name, you choose: **Keep both** or **Replace it**.
 
 **Copy code** gives a code that anyone can paste into Guild Wars. **Template files** imports and exports the template files Guild Wars uses on Windows. [Build templates]($docs.templates) explains each step.
 

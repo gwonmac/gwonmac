@@ -7,6 +7,7 @@ import { event, invoke, toolContract, type Invoke, type Subscribe } from "../../
 import type { MarketSnapshot } from "../../../shared/market-rates.js";
 import type {
   TradeEvent,
+  TradeSavedChange,
   TradeSavedState,
   TradeSearchRequest,
   TradeSearchResult,
@@ -24,7 +25,7 @@ const channels = {
   tradeRetry: invoke<[source: TradeSource], void>("gw:trade:retry"),
   tradeEvent: event<[event: TradeEvent]>("gw:trade:event"),
   tradeSavedGet: invoke<[], TradeSavedState>("gw:trade:saved:get"),
-  tradeSavedSet: invoke<[value: TradeSavedState], TradeSavedState>("gw:trade:saved:set"),
+  tradeSavedUpdate: invoke<[change: TradeSavedChange], TradeSavedState>("gw:trade:saved:update"),
   marketRatesGet: invoke<[], MarketSnapshot>("gw:trade:market-rates:get"),
   traderQuotesGet: invoke<[], TraderQuoteSnapshot>("gw:trader:quotes:get"),
   traderPriceHistoryGet: invoke<[request: TraderPriceHistoryRequest], TraderPriceHistoryResult>("gw:trader:priceHistory:get"),
@@ -37,7 +38,7 @@ export interface TradeNativeApi {
     search: Invoke<typeof channels.tradeSearch>;
     retry: Invoke<typeof channels.tradeRetry>;
     getSaved: Invoke<typeof channels.tradeSavedGet>;
-    setSaved: Invoke<typeof channels.tradeSavedSet>;
+    updateSaved: Invoke<typeof channels.tradeSavedUpdate>;
     getMarketRates: Invoke<typeof channels.marketRatesGet>;
     getTraderQuotes: Invoke<typeof channels.traderQuotesGet>;
     getTraderPriceHistory: Invoke<typeof channels.traderPriceHistoryGet>;
@@ -52,7 +53,7 @@ export default toolContract(channels, (invoke, listen): TradeNativeApi => ({
     search: (request) => invoke("tradeSearch", request),
     retry: (source) => invoke("tradeRetry", source),
     getSaved: () => invoke("tradeSavedGet"),
-    setSaved: (value) => invoke("tradeSavedSet", value),
+    updateSaved: (change) => invoke("tradeSavedUpdate", change),
     getMarketRates: () => invoke("marketRatesGet"),
     getTraderQuotes: () => invoke("traderQuotesGet"),
     getTraderPriceHistory: (request) => invoke("traderPriceHistoryGet", request),

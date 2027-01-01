@@ -61,9 +61,11 @@ const WHOLE_CHAIN: StageScope = { upstream: true, cartography: true, nativeDoubl
  */
 export function failedStageScope(stages: readonly ClientVerificationStage[]): StageScope {
   return {
-    // The sound decode repair reports no feature, so its failure re-attributes nothing.
+    // The repairs report no feature, so their failure re-attributes nothing.
     upstream: stages.some((stage) =>
-      stage !== "cartography" && stage !== "nativeDoubleClick" && stage !== "soundDecodeRepair"),
+      stage !== "cartography" && stage !== "nativeDoubleClick"
+      && stage !== "soundDecodeRepair" && stage !== "keyLabelRepair"
+      && stage !== "shaderScaleRepair"),
     cartography: stages.includes("cartography"),
     nativeDoubleClick: stages.includes("nativeDoubleClick"),
   };

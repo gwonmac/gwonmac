@@ -11,7 +11,13 @@
  * `template-pane.ts` and the format rules to `template-format.ts`.
  */
 
+import { TEMPLATE_CEILINGS } from '../shared/contracts.js';
 import type { TemplateExportEntry } from '../shared/template-contracts.js';
+import type {
+  PublishableTemplate,
+  PublishedTemplate,
+  TemplateNameTaken,
+} from '../shared/tools-bundle-contracts.js';
 import {
   type TemplateCandidate,
   type TemplateKind,
@@ -106,6 +112,8 @@ function safeSegment(segment: string): boolean {
     && !segment.includes('/')
     && !segment.includes('\\')
     && !segment.includes(':')
+    && !/\p{Cc}/u.test(segment)
+    && segment.length <= TEMPLATE_CEILINGS.nameLength
   );
 }
 
@@ -181,7 +189,9 @@ function collect(
   if (!entry.toLowerCase().endsWith(EXTENSION)) return;
   const code = readCode(fs, path);
   if (code === null) return;
-  found.push({ kind, folder, name: entry.slice(0, -EXTENSION.length), code });
+  const candidate = { kind, folder, name: entry.slice(0, -EXTENSION.length), code };
+  // One name that main refuses would refuse the whole save, so such a file stays in the folder only.
+  if (templatePath(candidate) !== null) found.push(candidate);
 }
 
 /** Everything the game holds, addressed the way an export folder addresses it. */
@@ -305,6 +315,39 @@ export function mutationInFlight(): boolean {
   return mutating;
 }
 
+/**
+ * Writes one build where the game's own template dialog finds it: the Skills root, because the
+ * client's scan does not descend into folders. A name that already holds a different build is never
+ * overwritten unasked: without `whenTaken` the answer is that name, and nothing is written. Names
+ * compare without case, as the account library does.
+ */
+export async function publishSkillTemplate(
+  fs: TemplateFileSystem,
+  { name: raw, code, whenTaken }: PublishableTemplate,
+): Promise<PublishedTemplate | TemplateNameTaken> {
+  const wanted = sanitiseTemplateName(raw);
+  const saved = new Map(readRootNames(fs, 'skills').map((name) => [name.toLowerCase(), name]));
+  const holds = (name: string) => readCode(fs, `${TEMPLATE_DIRECTORIES.skills}/${name}${EXTENSION}`) === code;
+  let name = saved.get(wanted.toLowerCase()) ?? wanted;
+  if (saved.has(wanted.toLowerCase()) && !holds(name)) {
+    if (whenTaken === undefined) return { nameTaken: name };
+    if (whenTaken === 'keepBoth') {
+      for (let number = 2; ; number += 1) {
+        const suffix = ` ${number}`;
+        const numbered = wanted.slice(0, TEMPLATE_CEILINGS.nameLength - suffix.length) + suffix;
+        const existing = saved.get(numbered.toLowerCase());
+        name = existing ?? numbered;
+        if (existing === undefined || holds(existing)) break;
+      }
+    }
+  }
+  const plan = planImport(fs, [{ kind: 'skills', folder: null, name, code }], 'replace');
+  if (plan.unsafe > 0) throw new Error('That build name cannot be used as a file name.');
+  if (plan.full > 0) throw new Error('The Skills template folder is at the limit Guild Wars can list.');
+  if (plan.writes.length > 0) await applyImport(fs, plan);
+  return { fileName: `${name}${EXTENSION}`, location: 'Skills — press Refresh List in Guild Wars to see it' };
+}
+
 export async function applyImport(
   fs: TemplateFileSystem,
   plan: ImportPlan,
@@ -321,6 +364,13 @@ export async function applyImport(
     }
     return written;
   });
+}
+
+/** Only what an export can carry: any other file is in no library, so deleting it would lose it. */
+function isTemplateFile(fs: TemplateFileSystem, path: string): boolean {
+  // ['', 'app:', 'Templates', <type>, then one folder at most and the file name]
+  const names = path.slice(0, -EXTENSION.length).split('/').slice(4);
+  return path.toLowerCase().endsWith(EXTENSION) && names.every(safeSegment) && readCode(fs, path) !== null;
 }
 
 /** Replace the isolated profile's working templates with a canonical snapshot. */
@@ -347,10 +397,10 @@ export async function replaceTemplateProjection(
         if (isDirectory(fs, itemPath)) {
           for (const child of listing(fs, itemPath)) {
             const childPath = `${itemPath}/${child}`;
-            if (fs.isFile(fs.stat(childPath).mode)) fs.unlink(childPath);
+            if (isTemplateFile(fs, childPath)) fs.unlink(childPath);
           }
           try { fs.rmdir(itemPath); } catch { /* Keep unmanaged contents. */ }
-        } else if (fs.isFile(fs.stat(itemPath).mode)) {
+        } else if (isTemplateFile(fs, itemPath)) {
           fs.unlink(itemPath);
         }
       }
@@ -446,11 +496,15 @@ export async function rescueStranded(
   });
 }
 
-function rootFileCount(fs: TemplateFileSystem, kind: TemplateKind): number {
+function readRootNames(fs: TemplateFileSystem, kind: TemplateKind): string[] {
   const directory = TEMPLATE_DIRECTORIES[kind];
-  return listing(fs, directory).filter(
-    (entry) =>
+  return listing(fs, directory)
+    .filter((entry) =>
       entry.toLowerCase().endsWith(EXTENSION)
-      && !isDirectory(fs, `${directory}/${entry}`),
-  ).length;
+      && !isDirectory(fs, `${directory}/${entry}`))
+    .map((entry) => entry.slice(0, -EXTENSION.length));
+}
+
+function rootFileCount(fs: TemplateFileSystem, kind: TemplateKind): number {
+  return readRootNames(fs, kind).length;
 }

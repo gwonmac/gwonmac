@@ -19,12 +19,13 @@ test("nearby camera motion reuses a bounded terrain tile with a full Compass mar
 });
 
 class CanvasPeer {
-  width = 0; height = 0;
+  width = 0; height = 0; reads = 0;
   context = {
     setTransform() {}, clearRect() {}, save() {}, restore() {}, scale() {},
     beginPath() {}, rect() {}, arc() {}, clip() {}, drawImage() {}, fillRect() {},
     moveTo() {}, lineTo() {}, closePath() {}, stroke() {}, setLineDash() {},
     getImageData: (_x: number, _y: number, width: number, height: number) => {
+      this.reads += 1;
       const data = new Uint8ClampedArray(width * height * 4); data.set([17, 34, 51, 128]); return {data};
     },
   };
@@ -43,7 +44,7 @@ test(`native terrain uploads and frees copied input at wasm32 address ${address.
       `gwonmac_compass_terrain_${name}`, new WebAssembly.Global({value: ["camera_x", "camera_y", "width", "height"].includes(name) ? "f32" : "i32", mutable: true}, ["width", "height"].includes(name) ? 245 : 0),
     ]));
     const global = (name: string) => { const value = globals[`gwonmac_compass_terrain_${name}`]; assert.ok(value); return value; };
-    let allocations = 0; let releases = 0; let uploads = 0; let fail = false;
+    let allocations = 0; let releases = 0; let uploads = 0; let fail = false; let busy = false;
     const exports = {...globals, memory,
       malloc: (bytes: number) => { assert.ok(bytes <= 4 * 1024 * 1024 - 2048); allocations += 1; return address | 0; },
       free: (region: number) => { assert.equal(region, address); releases += 1; },
@@ -51,6 +52,7 @@ test(`native terrain uploads and frees copied input at wasm32 address ${address.
       gwonmac_compass_terrain_publish: (region: number, bytes: number) => {
         assert.equal(region, address, "signed allocator bits become an unsigned byte offset");
         if (fail) throw new Error("native refusal");
+        if (busy) return 2;
         const header = new DataView(memory.buffer, region, NATIVE_COMPASS_TERRAIN_HEADER_BYTES);
         assert.equal(header.getUint32(0, true), NATIVE_COMPASS_TERRAIN_MAGIC);
         assert.equal(header.getUint32(4, true), bytes);
@@ -80,6 +82,11 @@ test(`native terrain uploads and frees copied input at wasm32 address ${address.
     assert.equal(uploads, 3, "inspection follows native camera without subcell repaint");
     global("camera_x").value = 6000; layer.update(inspection);
     assert.equal(uploads, 4, "a newly selected inspection cell repaints within the same cached tile");
+    const reads = () => canvases.reduce((sum, canvas) => sum + canvas.reads, 0);
+    const readBefore = reads();
+    busy = true; layer.update({...inspection, version: "7:2"}); layer.update({...inspection, version: "7:2"});
+    busy = false; layer.update({...inspection, version: "7:2"});
+    assert.equal(uploads, 5); assert.equal(reads(), readBefore + 1, "a tile is painted and read back once, however long the renderer stays busy");
     assert.equal(allocations, releases);
     peer.dispatchEvent(new Event("gw:graphics-context-reset"));
     assert.equal(window.gwNativeCompassTerrainStats?.().status, "hidden");

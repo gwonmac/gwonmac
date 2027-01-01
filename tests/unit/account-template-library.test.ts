@@ -4,6 +4,7 @@ import { test } from "node:test";
 import {
   AccountTemplateSessions,
   reconcileAccountTemplates,
+  withUnsavedTemplates,
 } from "../../app/main/core/account-template-library.js";
 import { AtomicPublicationUnconfirmedError } from "../../app/main/core/atomic-file.js";
 import type { AccountTemplateLibrary } from "../../app/shared/accounts-contracts.js";
@@ -97,7 +98,7 @@ test("an identical duplicate uses the merge path's case-insensitive identity", a
   assert.equal(canonical.revision, 1);
 });
 
-test("shared save requires a load and one generation refuses changed resubmission", async () => {
+test("shared save requires a load, and a window can save again after each change", async () => {
   const sessions = new AccountTemplateSessions<object>();
   const owner = {};
   let canonical: AccountTemplateLibrary = { revision: 0, entries: [] };
@@ -114,10 +115,11 @@ test("shared save requires a load and one generation refuses changed resubmissio
   );
   sessions.begin(owner, canonical);
   await sessions.save(owner, [entry("Skills/A.txt", A)], persistence);
-  await assert.rejects(
-    sessions.save(owner, [entry("Skills/A.txt", B)], persistence),
-    /reload before saving again/,
-  );
+  // Another account adds a template; this window never sees it, and its next saves keep it.
+  canonical = { revision: 5, entries: [...canonical.entries, entry("Skills/Other.txt", C)] };
+  await sessions.save(owner, [entry("Skills/A.txt", B), entry("Skills/New.txt", A)], persistence);
+  await sessions.save(owner, [entry("Skills/New.txt", A)], persistence);
+  assert.deepEqual(canonical.entries, [entry("Skills/New.txt", A), entry("Skills/Other.txt", C)]);
 });
 
 test("a failure before publication leaves the generation retryable", async () => {
@@ -144,7 +146,7 @@ test("a failure before publication leaves the generation retryable", async () =>
   assert.deepEqual(canonical.entries, [entry("Skills/A.txt", B)]);
 });
 
-test("an unconfirmed publication permits only an identical preserving retry", async () => {
+test("an unconfirmed publication is confirmed by the next save and keeps another window's entry", async () => {
   const sessions = new AccountTemplateSessions<object>();
   const owner = {};
   let canonical: AccountTemplateLibrary = { revision: 0, entries: [] };
@@ -166,18 +168,16 @@ test("an unconfirmed publication permits only an identical preserving retry", as
     sessions.save(owner, [entry("Skills/A.txt", A)], persistence),
     AtomicPublicationUnconfirmedError,
   );
-  await assert.rejects(
-    sessions.save(owner, [entry("Skills/A.txt", B)], persistence),
-    /reload before saving changed templates/,
-  );
   canonical = {
     revision: canonical.revision + 1,
     entries: [...canonical.entries, entry("Skills/Other.txt", C)],
   };
   const expected = canonical;
   await sessions.save(owner, [entry("Skills/A.txt", A)], persistence);
-
   assert.deepEqual(canonical, expected);
+
+  await sessions.save(owner, [entry("Skills/A.txt", B)], persistence);
+  assert.deepEqual(canonical.entries, [entry("Skills/A.txt", B), entry("Skills/Other.txt", C)]);
 });
 
 test("renderer replacement and reload own independent merge generations", async () => {
@@ -217,4 +217,58 @@ test("renderer replacement and reload own independent merge generations", async 
     "Skills/BeforeCrash.txt",
     "Skills/Recovered.txt",
   ]);
+});
+
+test("two names that differ only in letter case keep both builds", async () => {
+  const sessions = new AccountTemplateSessions<object>();
+  const owner = {};
+  let canonical: AccountTemplateLibrary = { revision: 0, entries: [] };
+  let publications = 0;
+  const persistence = {
+    loadLatest: async () => canonical,
+    publish: async (library: AccountTemplateLibrary) => {
+      publications += 1;
+      canonical = library;
+      return library;
+    },
+  };
+  sessions.begin(owner, canonical);
+  const folder = [entry("Skills/Monk.txt", A), entry("Skills/monk.txt", B)];
+  await sessions.save(owner, folder, persistence);
+  await sessions.save(owner, folder, persistence);
+
+  assert.equal(publications, 1);
+  assert.deepEqual(canonical.entries, [
+    entry("Skills/monk (conflict).txt", B),
+    entry("Skills/Monk.txt", A),
+  ]);
+});
+
+test("a launch keeps templates that no save delivered", () => {
+  const library = { revision: 4, entries: [entry("Skills/Saved.txt", A), entry("Skills/Edited.txt", A)] };
+  const folder = [
+    entry("Skills/Saved.txt", A),
+    entry("Skills/Edited.txt", B),
+    entry("Skills/BeforeCrash.txt", C),
+    entry("Skills/DeletedElsewhere.txt", C),
+  ];
+  const received = [...library.entries, entry("Skills/DeletedElsewhere.txt", C)];
+
+  const merged = withUnsavedTemplates(library, received, folder);
+  assert.deepEqual(merged, {
+    revision: 5,
+    entries: [
+      entry("Skills/BeforeCrash.txt", C),
+      entry("Skills/Edited (conflict).txt", B),
+      entry("Skills/Edited.txt", A),
+      entry("Skills/Saved.txt", A),
+    ],
+  });
+  // The folder now matches, so the next launch changes nothing.
+  assert.equal(withUnsavedTemplates(merged, [], merged.entries), merged);
+});
+
+test("an account with very many templates still gets every one into its library", () => {
+  const folder = Array.from({ length: 4_001 }, (_, index) => entry(`Skills/Farm/${index}.txt`, A));
+  assert.equal(withUnsavedTemplates({ revision: 0, entries: [] }, [], folder).entries.length, 4_001);
 });

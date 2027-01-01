@@ -94,7 +94,7 @@ export function startDnsResolveSpan(ownerId?: number): ClosedDiagnosticSpan<
 
 export type ClientUpdateSpanOutcome =
   | {
-      status: "rejectedCandidateSkipped" | "candidate" | "ready";
+      status: "candidate" | "ready";
       code: null;
       fingerprint: Digest | null;
     }

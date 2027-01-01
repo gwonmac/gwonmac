@@ -201,7 +201,8 @@ file is preserved beside it as `settings.json.corrupt-*`, the repaired file is
 written, and the player sees one "Some settings went back to their defaults"
 notice (`settings.fieldsReset` in diagnostics, with a count and no names or
 values). If the backup or the repair cannot be written, the repaired values
-still apply for that run and the next launch tries again. Only a file that is
+still apply for that run and the next launch tries again. Damage that the running app
+meets is told with the same message as for other documents (`reportSetAside`). Only a file that is
 not a JSON object, or has an unknown `formatVersion`, falls back to defaults as
 a whole. Renderer and launcher patches stay strict: a bad
 value in a patch is refused, never repaired.

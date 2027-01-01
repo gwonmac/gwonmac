@@ -54,7 +54,8 @@ window.gwLoading = (function (): LoadingController {
   const act = (run: () => Promise<void>): void => {
     reloadButton.disabled = true;
     quitButton.disabled = true;
-    run().catch(() => {
+    // The page goes away with the game, unless the player chose to stay or the action failed.
+    void run().catch(() => undefined).then(() => {
       reloadButton.disabled = false;
       quitButton.disabled = false;
     });
@@ -64,7 +65,7 @@ window.gwLoading = (function (): LoadingController {
   const api: LoadingController = {
     set(text, _fraction, explanation) { label.textContent = text; detail.textContent = explanation || ''; },
     fail(text, explanation) { showFailure(text, explanation ?? 'Close this window and try this account again from the launcher.'); },
-    failFilesystem() { showFailure('Saved game files could not be opened.', 'Close this window. In the launcher, open Accounts, choose Edit, then Reset saved game files.'); },
+    failFilesystem() { showFailure('Saved game files could not be opened.', 'Close this window and start this account again. If it happens again, open Accounts in the launcher, choose Edit, then Reset saved game files. That deletes this account’s game settings, templates, screenshots and chat logs.'); },
     failCrash(technicalDetail) {
       if (started) showFailure('Guild Wars stopped.', 'Reload the game to play on.', true);
       else showFailure('Guild Wars stopped before it was ready.', 'Reload the game to try again.', true);

@@ -118,7 +118,7 @@ function officialFixture(): Uint8Array {
     0x60, 0, 1, 0x7f,
   ]);
   const imports = section(2, [1, 1, 109, 1, 97, 0, 1]);
-  const functions = section(3, [17, 0, 0, 2, 3, 4, 5, 5, 4, 4, 2, 0, 3, 6, 6, 6, 7, 6]);
+  const functions = section(3, [18, 0, 0, 2, 3, 4, 5, 5, 4, 4, 2, 0, 3, 6, 6, 6, 7, 6, 7]);
   const table = section(4, [1, 0x70, 1, 5, 5]);
   const memory = section(5, [1, 1, 1, 1]);
   const globals = section(6, [0]);
@@ -151,17 +151,20 @@ function officialFixture(): Uint8Array {
   const slashParser = [0, 0x41, 0, 0x0b];
   const reader = [0, 0x20, 0, 0x0b];
   const unlockAccessor = [0, 0x41, ...uleb(256), 0x0b];
+  // A packet builder asks the client for its connection (function 18).
+  const command = [1, 2, 0x7f, 0x10, 18, 0x1a, 0x0b];
+  const connectionAccessor = [0, 0x41, 0, 0x28, 2, ...uleb(512), 0x0b];
   const code = section(10, [
-    17,
+    18,
     ...uleb(STUB_BODY.length), ...STUB_BODY,
     ...uleb(caller.length), ...caller,
     ...uleb(loop.length), ...loop,
     ...uleb(loop.length), ...loop,
     ...uleb(loop.length), ...loop,
     ...uleb(loop.length), ...loop,
+    ...uleb(command.length), ...command,
     ...uleb(loop.length), ...loop,
-    ...uleb(loop.length), ...loop,
-    ...uleb(loop.length), ...loop,
+    ...uleb(command.length), ...command,
     ...uleb(loop.length), ...loop,
     ...uleb(slashParser.length), ...slashParser,
     ...uleb(loop.length), ...loop,
@@ -170,6 +173,7 @@ function officialFixture(): Uint8Array {
     ...uleb(reader.length), ...reader,
     ...uleb(unlockAccessor.length), ...unlockAccessor,
     ...uleb(reader.length), ...reader,
+    ...uleb(connectionAccessor.length), ...connectionAccessor,
   ]);
   const unlockData = [
     0x20, 0x01, 0, 0,
@@ -386,6 +390,8 @@ function enhancementBuild(input: Uint8Array): KnownEnhancementBuild {
         cursorColorBuffer: 19, cursorArtHotspot: 0, cursorArtTexture: 12,
         cursorHandleKey: 8, cursorHandleObject: 0, cursorViewTexture: 8,
         cursorTextureType: 12, cursorTextureWidth: 20, cursorTextureHeight: 24,
+        cursorOwner: 20, cursorHovered: 21, cursorButtons: 22,
+        cursorDefaultArt: 23, cursorElementSlot: 68, cursorArtPending: 16,
       },
     },
     targetObservation: { layout: {
@@ -533,6 +539,8 @@ function options(
     nativeDoubleClickCacheRoot: value.nativeDoubleClickCacheRoot,
     // The synthetic client has no decode task, so the repair has no proof.
     soundDecodeRepair: { cacheRoot: join(value.root, "sound-decode-repair"), verifyLocally: async () => null },
+    keyLabelRepair: { cacheRoot: join(value.root, "key-label-repair"), verifyLocally: async () => null },
+    shaderScaleRepair: { cacheRoot: join(value.root, "shader-scale-repair"), verifyLocally: async () => null },
   };
 }
 
@@ -708,6 +716,8 @@ describe("client module preparation", () => {
       // neither the double-click transform nor substitute touch input.
       nativeDoubleClick: false,
       soundDecodeRepair: false,
+      keyLabelRepair: false,
+      shaderScaleRepair: false,
       failure: null,
     });
     await Promise.all([
@@ -815,6 +825,14 @@ describe("client module preparation", () => {
           deletingDestructorFunctionIndex: 3,
           freeFunctionIndex: 4,
           bodySha256: ["0".repeat(64), "1".repeat(64), "2".repeat(64)],
+          stream: {
+            factoryFunctionIndex: 5,
+            startFunctionIndex: 6,
+            fillFunctionIndex: 7,
+            destructorFunctionIndex: 8,
+            bodySha256: ["4".repeat(64), "5".repeat(64), "6".repeat(64), "7".repeat(64)],
+          },
+          playback: null,
           derivations: { [inputSha256]: "3".repeat(64) },
         }),
       },

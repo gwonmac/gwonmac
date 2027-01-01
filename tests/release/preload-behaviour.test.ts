@@ -270,9 +270,9 @@ const INVOCATIONS: Invocation[] = [
   { path: "trade.retry", args: ["kamadan"], channel: ipc("tradeRetry") },
   { path: "trade.getSaved", args: [], channel: ipc("tradeSavedGet") },
   {
-    path: "trade.setSaved",
-    args: [{ offers: [], players: [] }],
-    channel: ipc("tradeSavedSet"),
+    path: "trade.updateSaved",
+    args: [{ kind: "player", player: { sender: "Fixture Seller", savedAt: 1 }, saved: true }],
+    channel: ipc("tradeSavedUpdate"),
   },
   { path: "trade.getMarketRates", args: [], channel: ipc("marketRatesGet") },
   { path: "trade.getTraderQuotes", args: [], channel: ipc("traderQuotesGet") },
@@ -287,7 +287,7 @@ const INVOCATIONS: Invocation[] = [
   },
   {
     path: "profileTemplates.loadTemplates",
-    args: [],
+    args: [[{ path: "Skills/Unsaved.txt", contents: "OQCiUyo8AkVwR4KMMGAAAEAA" }]],
     channel: ipc("profileTemplatesLoad"),
   },
   {
@@ -301,6 +301,7 @@ const INVOCATIONS: Invocation[] = [
     args: [{ version: 1, builds: [], teams: [], tags: [] }],
     channel: ipc("buildLibrarySet"),
   },
+  { path: "buildLibrary.draft", args: [{ id: "build-1" }], channel: ipc("buildLibraryDraft") },
   { path: "credentials.load", args: [], channel: ipc("credentialsLoad") },
   {
     path: "credentials.save",

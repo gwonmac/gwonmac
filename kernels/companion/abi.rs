@@ -393,6 +393,16 @@ pub(crate) struct Layout {
     pub(crate) quest_stride: u32,
     pub(crate) quest_marker: u32,
     pub(crate) quest_map_to: u32,
+    /// Globals that hold the cursor slot of the element whose cursor is active,
+    /// the element under the mouse, and the held mouse buttons; the default
+    /// arrow's art; the cursor slot's offset in an element; and the offset of an
+    /// art's "not uploaded yet" mark. Zero when the build has no proof for them.
+    pub(crate) cursor_owner: u32,
+    pub(crate) cursor_hovered: u32,
+    pub(crate) cursor_buttons: u32,
+    pub(crate) cursor_default_art: u32,
+    pub(crate) cursor_element_slot: u32,
+    pub(crate) cursor_art_pending: u32,
 }
 
 impl Layout {
@@ -692,7 +702,7 @@ const _: () = assert!(
         && offset_of!(SnapshotHeader, abi_and_size) == 4
         && offset_of!(SnapshotHeader, sequence) == 8
 );
-const _: [(); 608] = [(); size_of::<Layout>()];
+const _: [(); 632] = [(); size_of::<Layout>()];
 const _: [(); 96] = [(); size_of::<FriendRecord>()];
 const _: [(); 12_312] = [(); size_of::<FriendSnapshot>()];
 const _: [(); 32] = [(); size_of::<AlcoholSnapshot>()];

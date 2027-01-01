@@ -12,12 +12,14 @@ import {
   exportEntries,
   mutationInFlight,
   planImport,
+  publishSkillTemplate,
   readTemplates,
   replaceTemplateProjection,
   rescueStranded,
   strandedTemplates,
   templatePath,
 } from "../../app/renderer/template-store.js";
+import { parseTemplateEntries } from "../../app/shared/template-entries.js";
 import type { TemplateCandidate } from "../../app/renderer/template-format.js";
 import { EQUIPMENT_DIR, SKILLS_DIR, fakeFilesystem } from "./template-filesystem-fixture.js";
 
@@ -85,6 +87,45 @@ test("replaces a profile projection with the canonical snapshot", async () => {
     { path: "Skills/New.txt", contents: OTHER_SKILLS },
   ]);
   assert.equal(fs.syncs, 1);
+});
+
+test("replacing the projection keeps a file no library can hold", async () => {
+  const fs = fakeFilesystem({
+    [`${SKILLS_DIR}/Old.txt`]: SKILLS,
+    [`${SKILLS_DIR}/Unreadable.txt`]: "not a template code",
+    [`${SKILLS_DIR}/notes.md`]: "my notes",
+  });
+  await replaceTemplateProjection(fs, []);
+  assert.deepEqual([...fs.files.keys()], [`${SKILLS_DIR}/Unreadable.txt`, `${SKILLS_DIR}/notes.md`]);
+});
+
+test("one file whose name no library can hold does not stop the others from being saved", async () => {
+  const odd = `${SKILLS_DIR}/Bad\u0007name.txt`;
+  const fs = fakeFilesystem({ [odd]: SKILLS, [`${SKILLS_DIR}/Good.txt`]: OTHER_SKILLS });
+  assert.deepEqual(parseTemplateEntries(exportEntries(fs)), [{ path: "Skills/Good.txt", contents: OTHER_SKILLS }]);
+  await replaceTemplateProjection(fs, []);
+  assert.deepEqual([...fs.files.keys()], [odd], "and a launch leaves it in the folder");
+});
+
+test("publishing under a taken name writes nothing until the player decides", async () => {
+  const fs = fakeFilesystem({ [`${SKILLS_DIR}/shockaxe.txt`]: OTHER_SKILLS });
+  const build = { name: "Shockaxe", code: SKILLS };
+  assert.deepEqual(await publishSkillTemplate(fs, build), { nameTaken: "shockaxe" });
+  assert.deepEqual([...fs.files], [[`${SKILLS_DIR}/shockaxe.txt`, OTHER_SKILLS]]);
+
+  // Keeping both twice is one copy, not two.
+  for (let press = 0; press < 2; press += 1) {
+    const kept = await publishSkillTemplate(fs, { ...build, whenTaken: "keepBoth" });
+    assert.ok("fileName" in kept && kept.fileName === "Shockaxe 2.txt");
+  }
+  assert.deepEqual([...fs.files], [
+    [`${SKILLS_DIR}/shockaxe.txt`, OTHER_SKILLS],
+    [`${SKILLS_DIR}/Shockaxe 2.txt`, SKILLS],
+  ]);
+
+  await publishSkillTemplate(fs, { ...build, whenTaken: "replace" });
+  assert.equal(fs.files.get(`${SKILLS_DIR}/shockaxe.txt`), SKILLS);
+  assert.equal(fs.files.size, 2);
 });
 
 test("re-importing the same folder does nothing at all", () => {

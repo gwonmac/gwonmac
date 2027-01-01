@@ -21,18 +21,10 @@ import {
 import { decodeSkillTemplate } from "../../../shared/builds/skill-template";
 import type { Build } from "./model";
 import type { SkillCatalogue } from "./skill-catalog";
+import { authoredFields } from "./library-drafts";
 import type { LibraryController } from "./use-library";
 
 export type AuthoringContext = "standalone" | "player" | "hero";
-
-const authoredFields = (build: Build) => ({
-  name: build.name,
-  professions: build.professions,
-  attributes: build.attributes,
-  skills: build.skills,
-  tags: build.tags,
-  notes: build.notes,
-});
 
 const clone = (build: Build): Build => structuredClone(build);
 const authoredJSON = (build: Build): string => JSON.stringify(authoredFields(build));
@@ -40,30 +32,42 @@ const authoredJSON = (build: Build): string => JSON.stringify(authoredFields(bui
 /**
  * One editing transaction for one build. This is renderer orchestration only:
  * validation, attribute costs, codecs, and the library mutation remain pure
- * shared/controller operations.
+ * shared/controller operations. Unsaved changes outlive the window (library-drafts.ts): opening the
+ * build again shows them, still unsaved. Saving or discarding them ends that.
  */
 export function useBuildDraft(
   saved: Ref<Build>,
   controller: LibraryController,
   context: Ref<AuthoringContext>,
 ) {
-  const draft = shallowRef(clone(saved.value));
+  const draft = shallowRef(controller.drafts.build(saved.value) ?? clone(saved.value));
   const activeSlot = ref<number | null>(null);
   const commitPending = ref(false);
   const rebindTeams = ref<string[]>([]);
 
   watch(
     () => saved.value.id,
-    () => reset(),
+    () => {
+      reset();
+      draft.value = controller.drafts.build(saved.value) ?? draft.value;
+    },
   );
   watch(
     () => authoredJSON(saved.value),
     (next, previous) => {
-      if (next !== previous && !dirty.value) reset();
+      if (next !== previous && authoredJSON(draft.value) === previous) reset();
     },
   );
 
   const dirty = computed(() => authoredJSON(draft.value) !== authoredJSON(saved.value));
+  // Synchronous, so the last key press before a quit is kept too. While another build is being
+  // opened, the draft still belongs to the one before.
+  watch([draft, saved], () => {
+    if (draft.value.id !== saved.value.id) return;
+    const { id } = draft.value;
+    if (dirty.value) controller.drafts.keep({ id, build: draft.value });
+    else controller.drafts.forget(id);
+  }, { flush: "sync" });
   const verdict = computed(() => controller.validate(draft.value, context.value));
   const usage = computed(() => controller.usage(saved.value.id));
   const valid = computed(() => verdict.value.valid);
@@ -191,13 +195,18 @@ export function useBuildDraft(
     teams: readonly string[] = rebindTeams.value,
   ): Promise<boolean> {
     if (!valid.value || !draft.value.name.trim()) return false;
+    const source = saved.value.id;
     const changed = await controller.saveBuildDraft(
-      saved.value.id,
+      source,
       authoredFields({ ...draft.value, name: draft.value.name.trim() }),
       mode,
       teams,
     );
-    if (changed) commitPending.value = false;
+    if (changed) {
+      commitPending.value = false;
+      // A fork took the changes along; the source build has none left.
+      controller.drafts.forget(source);
+    }
     return changed;
   }
 

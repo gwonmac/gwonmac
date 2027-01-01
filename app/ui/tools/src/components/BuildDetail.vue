@@ -13,6 +13,7 @@ import { encodeSkillTemplate } from "../../../../shared/builds/skill-template";
 import type { Profession, SkillId } from "../../../../shared/builds/library";
 import type { SkillUnlockObservation } from "../../../../shared/builds/live-party";
 import type { BuildProblem } from "../../../../shared/builds/validate";
+import type { TemplateTakenChoice } from "../../../../shared/tools-bundle-contracts";
 import type { LibraryController } from "../use-library";
 import {
   type AuthoringContext,
@@ -48,6 +49,8 @@ const adaptError = ref(false);
 const deleting = ref(false);
 const merging = ref(false);
 const publication = ref<{ fileName: string; location: string } | null>(null);
+/** The game's template name that holds a different build, while the player decides. */
+const nameTaken = ref<string | null>(null);
 const exporting = ref(false);
 const exportProblem = ref("");
 const exportStatus = ref("");
@@ -92,6 +95,7 @@ watch(
     deleting.value = false;
     merging.value = false;
     publication.value = null;
+    nameTaken.value = null;
     exporting.value = false;
     exportProblem.value = "";
     exportStatus.value = "";
@@ -233,13 +237,15 @@ function importDraft(): void {
   }
 }
 
-async function writeTemplate(): Promise<void> {
+async function writeTemplate(whenTaken?: TemplateTakenChoice): Promise<void> {
   if (
     props.controller.publishUnavailable
     || editor.dirty.value
     || !props.controller.validate(props.build, props.context).valid
   ) return;
-  publication.value = await props.controller.publish(props.build);
+  const result = await props.controller.publish(props.build, whenTaken);
+  nameTaken.value = result && "nameTaken" in result ? result.nameTaken : null;
+  publication.value = result && "fileName" in result ? result : null;
 }
 
 async function requestSave(): Promise<boolean> {
@@ -597,6 +603,18 @@ defineExpose({
         Delete build
       </button>
     </footer>
+    <footer v-else-if="nameTaken !== null" class="detail-actions authoring-actions template-name-taken" role="alert">
+      <span class="save-state">
+        Guild Wars already has a different build named “{{ nameTaken }}”.
+      </span>
+      <button class="ui-button" @click="nameTaken = null">Cancel</button>
+      <button class="ui-button" data-variant="danger" :disabled="controller.saving.value" @click="writeTemplate('replace')">
+        Replace it
+      </button>
+      <button class="ui-button" data-variant="primary" :disabled="controller.saving.value" @click="writeTemplate('keepBoth')">
+        Keep both
+      </button>
+    </footer>
     <footer v-else-if="exporting" class="detail-actions authoring-actions build-export">
       <label>
         <span>Guild Wars skill template code</span>
@@ -620,7 +638,7 @@ defineExpose({
         class="ui-button"
         :title="editor.dirty.value ? 'Save changes before writing this template into Guild Wars' : undefined"
         :disabled="controller.publishUnavailable !== null || editor.dirty.value || controller.saving.value"
-        @click="writeTemplate"
+        @click="writeTemplate()"
       >Save to Guild Wars</button>
       <small
         v-if="controller.publishUnavailable"

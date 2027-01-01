@@ -89,6 +89,7 @@ import { buildEnhancementManifestSection } from "./enhancement-transform-manifes
 import { encodeName } from "./wasm-emit.js";
 import type { ModuleShape } from "./enhancement-evidence-types.js";
 import { deriveResignAction } from "./enhancement-resign-proof.js";
+import { CommandGate, gameConnectionAccessor } from "./enhancement-command-gate.js";
 import { deriveWhisperChat } from "./enhancement-whisper-proof.js";
 import { functionIsUniquelyReviewedBody, wasmEvidence } from "./wasm-evidence.js";
 export { ENHANCEMENT_MANIFEST_SECTION } from "./enhancement-transform-manifest.js";
@@ -510,6 +511,11 @@ function resolveEnhancementTransform(
     }
   }
 
+  const gateLayout = build.playRegionObservation?.layout;
+  const queueGate = commandDrainBoundary && gateLayout
+    ? CommandGate.of(gameConnectionAccessor(clientModule(), build) ?? fail("the game connection accessor is not proved"), gateLayout)
+    : null;
+
   const exclusiveRoles = [
     ...selected.map((hook) => ({
       name: `${hook.role} hook`,
@@ -648,6 +654,7 @@ function resolveEnhancementTransform(
     storageSlashParserHook,
     packetSender,
     commandDrainBoundary,
+    commandGate: queueGate,
     table,
     nextTableSize,
     hasActionQueue,

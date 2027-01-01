@@ -29,7 +29,17 @@ export type PublishedTemplate = Readonly<{
 }>;
 
 /** A build the Tools bundle has already encoded for the renderer to publish. */
-export type PublishableTemplate = Readonly<{ name: string; code: string }>;
+export type PublishableTemplate = Readonly<{
+  name: string;
+  code: string;
+  /** The player's answer when the name already holds a different build. */
+  whenTaken?: TemplateTakenChoice;
+}>;
+
+export type TemplateTakenChoice = "replace" | "keepBoth";
+
+/** Nothing was written: the game already has a different build under this name. */
+export type TemplateNameTaken = Readonly<{ nameTaken: string }>;
 
 /** What to do when an imported template's name is already used by a different build. */
 export type TemplateCollisionPolicy = "skip" | "replace";
@@ -71,13 +81,15 @@ export type ToolsAppHandle = Readonly<{
 }>;
 
 export type ToolsAppMountOptions = Readonly<{
+  /** Where the window keeps its place and size: the `buildLibraryWindowPosition` setting. Absent, a move lasts until the view goes. */
+  placement?: FloatingWindowPlacementStore;
   readTemplates?: () => Promise<readonly { path: string; contents: string }[]>;
   initiallyVisible?: boolean;
   onVisibilityChange?: (visible: boolean) => void;
   /** The saved library file, the Library's own window, and Maps. */
   library: LibraryWindow;
   publishTemplate:
-    | ((template: PublishableTemplate) => Promise<PublishedTemplate>)
+    | ((template: PublishableTemplate) => Promise<PublishedTemplate | TemplateNameTaken>)
     | null;
   templateFiles: TemplateFiles | null;
   /** Team Apply's certified commands, read at each Apply; null while Team Apply is off or the module has none. */

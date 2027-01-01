@@ -1,6 +1,7 @@
 /**
  * Anchors cached map artwork to world units with a margin around the viewport.
- * Native map matrices move that artwork every frame; only tile changes repaint.
+ * Native map matrices move that artwork every frame; only tile changes repaint,
+ * and a zoom keeps the tile it has until it rests.
  */
 import { CARTOGRAPHY_CELL_MAP_UNITS, type CartographyGridProjection, type CartographyCell,
   type CartographyRevealRadius } from "./cartography-grid-projection.js";
@@ -37,6 +38,46 @@ export function nativeMapTileProjection(projection: CartographyGridProjection): 
   // Player motion cannot invalidate a viewport tile: current-cell inspection
   // is a separate small texture. The grid's diagnostics use this fixed origin.
   return {...tile, currentCell: {x: tile.firstCellX, y: tile.firstCellY}};
+}
+
+/** How long the scale must hold still before the artwork is painted sharp again. */
+const ZOOM_REST_MS = 150;
+/** Smaller scale changes are rounding noise of a moving map, not a zoom. */
+const ZOOM_NOISE = 0.001;
+/** Artwork stretched further than this looks wrong, even in motion. */
+const MAX_ZOOM_STRETCH = 2;
+
+function covers(tile: CartographyGridProjection, view: CartographyGridProjection): boolean {
+  const inside = (tileScale: number, tileAt: number, tilePixels: number, scale: number, at: number, pixels: number) =>
+    -at / scale >= -tileAt / tileScale && (pixels - at) / scale <= (tilePixels - tileAt) / tileScale;
+  const {transform: t, box: tileBox} = tile; const {transform: v, box} = view;
+  return inside(t.a, t.e, tileBox.width, v.a, v.e, box.width) && inside(t.d, t.f, tileBox.height, v.d, v.f, box.height);
+}
+
+/**
+ * Chooses the tile of one map from frame to frame. Painting and copying a tile
+ * costs tens of milliseconds in the game, so it must not happen while the map
+ * moves. During a zoom the native matrix stretches the tile that is there.
+ * When it no longer covers the view, or is stretched too far, the map shows no
+ * artwork. The sharp tile follows once the zoom rests, where a pause is not seen.
+ */
+export function createNativeMapTile() {
+  let tile: CartographyGridProjection | null = null;
+  let scale = 0;
+  let restsAt = 0;
+  return Object.freeze({
+    /** Null while a zoom leaves nothing worth drawing. */
+    project(view: CartographyGridProjection, now: number): CartographyGridProjection | null {
+      const current = view.transform.a;
+      if (scale === 0) scale = current;
+      if (Math.abs(current / scale - 1) > ZOOM_NOISE) { scale = current; restsAt = now + ZOOM_REST_MS; }
+      if (now >= restsAt) tile = nativeMapTileProjection(view);
+      else if (tile !== null && (!covers(tile, view) || current / tile.transform.a > MAX_ZOOM_STRETCH)) tile = null;
+      return tile;
+    },
+    /** A closed map starts sharp when it opens again. */
+    reset(): void { tile = null; scale = 0; restsAt = 0; },
+  });
 }
 
 export function nativeMapHoverProjection(projection: CartographyGridProjection, cell: CartographyCell, radius: CartographyRevealRadius): CartographyGridProjection {

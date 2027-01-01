@@ -65,8 +65,19 @@ preferences were reset** pending across restarts until the player dismisses
 the recovery notices. Ordinary read failures remain fatal and are never
 treated as corruption.
 
+Each write goes to a temporary file, is synced, and is then renamed
+(`atomic-file.ts`). Node cannot ask macOS for a full disk flush, so after a
+sudden power loss the last write can be missing, but the older file is whole.
+
+Changes in the Build Library that the player did not save yet are in
+`build-drafts.json` beside that account's `build-library.json`, one entry per
+build or team. Each key press writes it, so a quit, reload or crash keeps them;
+saving or discarding removes the entry.
+
 Every other stored JSON document follows the same split (`json-document.ts`):
-only damaged content is set aside, never a file that could not be read. A
+only damaged content is set aside, never a file that could not be read. The
+player is told which document was set aside (`reportSetAside`). Only Maps' map
+knowledge is silent, because the app finds it again. A
 damaged `templates.json` is copied to a backup and stays in place until the
 next save replaces it. The account starts without a library, so the game keeps
 its own template files; an empty library would delete them. When the library
@@ -75,6 +86,21 @@ templates.
 
 The guided launcher tour has been removed. Existing `introductionVersion`
 fields are ignored on load and disappear on the next presentation save.
+
+Each launch makes the game's template folder match the account's library, so a
+template is safe only once it is in the library. The game window saves the
+library half a second after each template change and again when it closes
+(`account-templates.ts`). In a shared library every save is a three-way merge
+against what that window last loaded or saved. Files that no library can hold
+stay in the folder. There is no limit on how many templates a library holds.
+
+Before a launch replaces the folder, it adds what the folder holds and the
+library never received (`withUnsavedTemplates`): a template from just before a
+crash, or from a save that failed. When both hold a different build under one
+name, both stay, one as `(conflict)`. With a shared library, main also notes in
+the account's own `templates.json` what the folder and the library last had in
+common. That note tells an unsaved template from one that another account
+deleted; without it, a deleted template can come back once.
 
 ## Existing installation adoption
 

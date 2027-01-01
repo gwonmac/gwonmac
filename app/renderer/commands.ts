@@ -128,13 +128,9 @@
           fs.syncfs(false, (error?: unknown) => {
             if (error) reject(error);
             else {
-              void import('./template-store.js').then(async ({ exportEntries, templateFilesystem }) => {
-                const templates = templateFilesystem();
-                if (templates) {
-                  await window.gwNative.profileTemplates.saveTemplates(exportEntries(templates));
-                }
-                resolve();
-              }).catch(reject);
+              void import('./account-templates.js')
+                .then(({ saveAccountTemplates }) => saveAccountTemplates())
+                .then(resolve, reject);
             }
           });
         });

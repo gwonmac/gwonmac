@@ -19,8 +19,11 @@ import type {
   LibraryWindow,
   PublishedTemplate,
   PublishableTemplate,
+  TemplateNameTaken,
+  TemplateTakenChoice,
   TemplateFiles,
 } from "../../../shared/tools-bundle-contracts";
+import type { LibraryDraft, LibraryDraftChange } from "../../../shared/builds/drafts";
 import { encodeSkillTemplate } from "../../../shared/builds/skill-template";
 import {
   runTeamApply,
@@ -46,6 +49,8 @@ const PUBLISH_UNAVAILABLE =
 export type LibraryLoad = Readonly<{
   library: BuildLibrary;
   recovered: boolean;
+  /** What the player left unsaved the last time. */
+  drafts?: readonly LibraryDraft[];
   /**
    * Why the skill catalogue is missing, when it is. The library still opens —
    * saved builds stay readable and editable — but nothing new can be authored,
@@ -68,10 +73,11 @@ export interface ToolsHost {
   readonly party: Ref<LiveParty>;
   loadLibrary(): Promise<LibraryLoad>;
   saveLibrary(library: BuildLibrary): Promise<BuildLibrarySaved>;
+  keepDraft(change: LibraryDraftChange): Promise<void>;
   readClipboard(): Promise<string>;
   writeClipboard(text: string): Promise<void>;
   reloadSkills(): Promise<void>;
-  publishBuild(build: Build): Promise<PublishedTemplate>;
+  publishBuild(build: Build, whenTaken?: TemplateTakenChoice): Promise<PublishedTemplate | TemplateNameTaken>;
   /** Why publishing into the running client's template list is unavailable. */
   readonly publishUnavailable: string | null;
   applyTeam(
@@ -166,7 +172,7 @@ function teamApplyProbe(
 /** A host made without the Library's window part (tests): no file, no window of its own, no Maps. */
 const NO_LIBRARY_FILE = (): never => { throw new Error("The Build Library file is not available here."); };
 const NO_LIBRARY_WINDOW: LibraryWindow = Object.freeze({
-  file: Object.freeze({ load: async () => NO_LIBRARY_FILE(), save: async () => NO_LIBRARY_FILE(), list: async () => NO_LIBRARY_FILE() }),
+  file: Object.freeze({ load: async () => NO_LIBRARY_FILE(), save: async () => NO_LIBRARY_FILE(), draft: async () => NO_LIBRARY_FILE() }),
   show: () => {},
   findElite: () => "unavailable" as const,
 });
@@ -174,7 +180,7 @@ const NO_LIBRARY_WINDOW: LibraryWindow = Object.freeze({
 export function createNativeHost(
   api: GwNativeApi,
   publishTemplate:
-    | ((template: PublishableTemplate) => Promise<PublishedTemplate>)
+    | ((template: PublishableTemplate) => Promise<PublishedTemplate | TemplateNameTaken>)
     | null,
   /**
    * Team Apply's certified commands, read at each Apply: `null` for a client
@@ -337,6 +343,7 @@ export function createNativeHost(
       });
       return skills === null ? saved : { ...saved, skillProblem: skills };
     },
+    keepDraft: (change) => library.file.draft(change),
     async saveLibrary(next) {
       devTrace(development, "library.save.start", {
         builds: next.builds.length,
@@ -360,16 +367,16 @@ export function createNativeHost(
     readClipboard: () => api.clipboard.readText(),
     writeClipboard: (text) => api.clipboard.writeText(text),
     reloadSkills: loadSkills,
-    async publishBuild(build) {
+    async publishBuild(build, whenTaken) {
       if (publishTemplate === null) throw new Error(PUBLISH_UNAVAILABLE);
       const code = encodeSkillTemplate(build);
       if (code === null) {
         throw new Error("This build cannot be written as a template.");
       }
       devTrace(development, "template.publish.start");
-      const published = await publishTemplate({ name: build.name, code });
+      const published = await publishTemplate({ name: build.name, code, ...(whenTaken ? { whenTaken } : {}) });
       devTrace(development, "template.publish.complete", {
-        location: published.location,
+        ...published,
       });
       return published;
     },
@@ -377,7 +384,7 @@ export function createNativeHost(
     applyBuild: (build, hero, onEvent) => execute({ mode: 'none', members: hero === null
       ? [{ hero, build, behaviour: null }]
       : [{ hero: null, build: null, behaviour: null }, { hero, build, behaviour: null }] }, onEvent, { build, hero }),
-    async loadTemplates() { return readTemplates ? readTemplates() : (await api.profileTemplates.loadTemplates())?.entries ?? []; },
+    async loadTemplates() { return readTemplates ? readTemplates() : (await api.profileTemplates.loadTemplates([]))?.entries ?? []; },
     templateFiles,
     cancelApply() {
       if (activeApply !== null) {

@@ -95,10 +95,29 @@ mailbox. Execution rechecks the source, trade state, and cart. A changed route
 or cart cancels the click instead of selecting another destination. Selecting
 Change Offer permits new clicks; rejected clicks are never replayed.
 
+The client's trade session handles one action at a time and names the one it
+waits for beside its flags. An add sent during that wait is drawn in the native
+cart but never offered: the session refuses it, and the cart is locked, so the
+refused row stays. Taking that row back, or the client withdrawing it when the
+item changes, then fails `success` in `GmTrade.cpp`. The handler therefore sends
+nothing during the wait. It keeps one click in its mailbox and checks the item,
+trade state, and cart again when the server has answered. Clicks made while that
+one waits are dropped.
+
+The session flags are bit 0 for a session, bit 1 for a submitted offer, and bit
+2 for an accepted one. An incoming offer that the player has not opened has the
+same value as an open, editable trade, because opening it is local to the trade
+window. The window shows a View button until then; opening it removes the button
+and creates the player's cart in one step. Only that button inside the trade
+window, with no cart, allows storage deposits. A missing cart alone does not.
+The proof derives both frame labels from the client bytes.
+
+The native frame resolver asserts on an id whose frame is gone. A click can wait
+while its window closes, so the handler looks the id up in the frame table first.
+
 The game changes its offer list only when the server confirms an add or a
-removal, and the native cart asserts on a second add of one item and on an
-eighth item. The handler therefore remembers each trade action it sent, in the
-scratch region, until the list shows it. While an item waits it cannot move
+removal. The handler also remembers each trade action it sent, in the scratch
+region, until the list shows it. While an item waits it cannot move
 again, and waiting adds count toward the seven-item limit. An unanswered action
 becomes retryable after the same three seconds as a storage move, and a closed
 or locked offer forgets them all.
@@ -109,6 +128,23 @@ fallthrough, and exercise offer/window changes between capture and execution.
 The real-client artifact test validates certification separately. Before release,
 confirm submitted-offer clicks and Change Offer recovery in a developer build,
 with storage open and closed. Automated fixtures do not establish live gameplay.
+
+### Commands need a connected, loaded map
+
+All game commands wait in one mailbox until the client's own game thread takes
+them. The map can go away during that wait. The client clears its game-server
+connection as soon as the socket closes, before it unloads the map, and its
+packet sender aborts the client when there is none (`conn` in `MsgConn.cpp`).
+The renderer's readiness is then still the old one.
+
+[`enhancement-command-gate.ts`](../app/client/certification/enhancement-command-gate.ts)
+therefore asks the client again directly before a command runs: connected, and
+in an outpost or explorable area. Otherwise the command is dropped and never
+runs on the next map; a whisper or invite reports that it was not sent. The
+mailbox cannot be built without this gate. Only two commands pass it: chat
+print, which stays on this Mac, and a character switch, which checks each step
+itself. The gate finds the client's connection accessor through the certified
+packet senders. A client where they do not agree on one is refused.
 
 The renderer sends two modifier bits and owns the scratch region defined by
 [the shared contract](../app/shared/quick-item-move-contract.ts). Its 64 temporary
@@ -639,6 +675,14 @@ The cursor path is shipped Core. Treat it as product code.
 The official client already decodes the cursor. The host must convert BGRA to
 RGBA, and an art pointer is not a stable identity. The implementation uses
 bounded pixel content and a Retina cursor candidate.
+
+The client has one cursor, and one of its setters does not check that its element
+is under the mouse. Loot that lands in a visible bag slot can therefore leave the
+grab hand on the screen. When another element owns the cursor, the hovered
+element has none of its own, and no mouse button is held, the kernel publishes
+the default arrow, which it copied while the client last showed it. It only
+reads the client. A client without proof of the owner and the hovered element
+gets zero for these words, and the kernel shows the client's own cursor.
 
 Do not reintroduce an artwork bundle, remote cursor download, user size setting,
 or parallel JavaScript decoder.

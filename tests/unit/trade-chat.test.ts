@@ -151,10 +151,16 @@ describe("trade chat contracts", () => {
         }],
         players: [{ sender: "Angel Trader", savedAt: 20 }],
       };
-      assert.deepEqual(await store.set(expected), expected);
+      // Two game windows, each with its own view of Saved: neither change replaces the other.
+      await store.update({ kind: "offer", offer: expected.offers[0]!, saved: true });
+      assert.deepEqual(await store.update({ kind: "player", player: expected.players[0]!, saved: true }), expected);
       assert.deepEqual(await new TradeSavedStore(
         path.join(directory, "trade-saved.json"),
       ).get(), expected);
+      assert.deepEqual(
+        await store.update({ kind: "offer", offer: { ...expected.offers[0]!, savedAt: 30 }, saved: false }),
+        { offers: [], players: expected.players },
+      );
     } finally {
       await rm(directory, { recursive: true });
     }

@@ -628,7 +628,11 @@ export class FlightRecorder {
         } catch {
           this.currentSize = 0;
         }
-      })();
+      })().catch((error: unknown) => {
+        // A transient fault must not stay cached: the next event tries again.
+        this.ready = null;
+        throw error;
+      });
     }
     await this.ready;
   }

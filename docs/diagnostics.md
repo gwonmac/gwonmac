@@ -293,6 +293,12 @@ main process, or the renderer:
 node --import ./scripts/ts-hook.mjs app/tools-cli/diagnostics/attribute-frames.ts <capture.zip> [threshold-ms]
 ```
 
+`wasm.abort` carries the client functions that were running, innermost first, as
+`function:offset` numbers of the module named by the session's client hash. The
+fingerprint names the message; the numbers name the place. `manifest.json` says
+`distributionChannel: null` for an app someone built, whose version is always the
+plain one in `package.json`.
+
 Use a Level 2 capture to inspect CPU stacks and overlapping trace events:
 
 ```bash
@@ -330,6 +336,26 @@ The probe cannot identify a Guild Wars texture, read texture pixels, read raw
 game memory, or prove what a scene should look like. Use it to compare a clean
 and affected session at the same location, render scale, and account count.
 Do not treat one machine's clean result as proof that another GPU is healthy.
+
+## Texture creation evidence
+
+The texture guard (`docs/wasm-host.md`) counts what it sees. The counters hold
+no texture content, size, or name.
+
+| Counter | Meaning |
+| --- | --- |
+| `gl.strayErrors` | Errors an earlier call left behind, read away before a texture was created. Without the guard, each one could cost a texture. |
+| `gl.strayOutOfMemory` | The same, but the error says that the GPU has no memory. |
+| `gl.depthUnitKept` | Textures kept away from the scene depth unit. |
+| `gl.textureStorageRejected` | WebGL refused a texture the client asked for. That texture stays black. |
+| `gl.textureStorageOutOfMemory` | The GPU had no memory for a texture. That texture stays black. |
+
+For a report of black textures, read them in this order. A value in
+`gl.textureStorageOutOfMemory` or `gl.strayOutOfMemory` means GPU memory. A
+value in `gl.textureStorageRejected` means a bad request. A high
+`gl.strayErrors` with both storage counters at zero means that some draws are
+still rejected, but no texture was lost. All four at zero means that the cause
+is not texture creation.
 
 ## WASM memory evidence
 

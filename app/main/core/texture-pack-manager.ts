@@ -14,9 +14,9 @@ import {
   type TexturePackSnapshot,
   type TexturePackSummary,
 } from "../../shared/texture-packs.js";
-import { writeAtomicJson } from "./atomic-file.js";
+import { publishDirectory, writeAtomicJson } from "./atomic-file.js";
 import { decodeDds, type DecodedTexture } from "./dds.js";
-import { readJsonDocument, setAside } from "./json-document.js";
+import { readJsonDocument, reportSetAside, setAside } from "./json-document.js";
 import { Mutex } from "./mutex.js";
 import { readTpf, TpfError } from "./tpf.js";
 
@@ -210,7 +210,7 @@ export class TexturePackManager {
       this.selection = await readJsonDocument(this.paths.selection, {
         parse: parseSelection,
         empty: none,
-        damaged: setAside(this.paths.selection, none),
+        damaged: setAside(this.paths.selection, none, () => reportSetAside("texture pack choice")),
       });
     } catch {
       known = false;
@@ -281,7 +281,7 @@ export class TexturePackManager {
           writeFile(path.join(compiledDirectory, "manifest.json"), `${JSON.stringify(compiled.manifest)}\n`, { mode: FILE_MODE }),
           writeFile(path.join(compiledDirectory, "textures.rgba"), compiled.textures, { mode: FILE_MODE }),
         ]);
-        await rename(staged, this.packDirectory(id));
+        await publishDirectory(staged, this.packDirectory(id));
         this.packs = [...this.packs, summary];
         this.changed();
         return { status: "imported", packId: id };
@@ -400,7 +400,7 @@ export class TexturePackManager {
         if (error.code !== "ENOENT") throw error;
       });
       await mkdir(path.dirname(compiledDirectory), { recursive: true, mode: DIRECTORY_MODE });
-      await rename(next, compiledDirectory);
+      await publishDirectory(next, compiledDirectory);
       await rm(previous, { recursive: true, force: true });
     }
   }

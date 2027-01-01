@@ -75,7 +75,6 @@ describe("resolved profile paths", () => {
       game: `${root}/game`,
       artifacts: `${root}/game/artifacts`,
       previousArtifacts: `${root}/game/artifacts.previous`,
-      rejectedClient: `${root}/game/rejected-client.json`,
       clientVerdict: `${root}/game/client-verdict.json`,
       compatibility: `${root}/game/compatibility`,
       enhancements: `${root}/game/enhancements`,
@@ -83,6 +82,8 @@ describe("resolved profile paths", () => {
       friendObserver: `${root}/game/friend-observer`,
       nativeDoubleClick: `${root}/game/double-click`,
       soundDecodeRepair: `${root}/game/sound-decode-repair`,
+      keyLabelRepair: `${root}/game/key-label-repair`,
+      shaderScaleRepair: `${root}/game/shader-scale-repair`,
       coreDerived: `${root}/game/core`,
       texturePacks: `${root}/texture-packs`,
       texturePackSelection: `${root}/texture-packs/selection.json`,
@@ -139,12 +140,16 @@ describe("resolved profile paths", () => {
       friendObserver: `${root}/game/friend-observer`,
       nativeDoubleClick: `${root}/game/double-click`,
       soundDecodeRepair: `${root}/game/sound-decode-repair`,
+      keyLabelRepair: `${root}/game/key-label-repair`,
+      shaderScaleRepair: `${root}/game/shader-scale-repair`,
     });
     assert.deepEqual(launchCacheRoots(gamePaths(root), "core"), {
       enhancements: `${root}/game/core/enhancements`,
       friendObserver: `${root}/game/core/friend-observer`,
       nativeDoubleClick: `${root}/game/core/double-click`,
       soundDecodeRepair: `${root}/game/core/sound-decode-repair`,
+      keyLabelRepair: `${root}/game/core/key-label-repair`,
+      shaderScaleRepair: `${root}/game/core/shader-scale-repair`,
     });
   });
 

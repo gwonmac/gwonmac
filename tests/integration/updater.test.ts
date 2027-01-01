@@ -19,8 +19,7 @@ import { createBoundedPatchFetch } from "../../app/main/core/patch-transport.ts"
 import {
   confirmClientCandidate,
   pendingCandidateFingerprint,
-  readRejectedClient,
-  rejectClientCandidate,
+  rollbackClientCandidate,
 } from "../../app/client/client-compatibility.ts";
 import type {
   ManifestFileEntry,
@@ -196,28 +195,21 @@ describe("integration: patch updater", () => {
       ver.toString(),
     );
 
-    // A proven renderer failure restores the working client and blocks only
-    // this exact upstream fingerprint from being retried.
-    const rejectedPath = join(root, "rejected-client.json");
+    // A proven renderer failure restores the working client. Nothing about it is kept: the next
+    // app start publishes the same upstream client again, because ArenaNet refuses the old one.
     assert.deepEqual(
-      await rejectClientCandidate({
-        artifacts,
-        rejectedPath,
-        hostVersion: "1.0.0",
-      }),
+      await rollbackClientCandidate(artifacts),
       { fingerprint: supersedingCandidate.fingerprint },
     );
     assert.equal((await readFile(join(artifacts, "version.json"))).toString(), ver.toString());
+    const nextStart = await makeClient().update();
+    assert.equal(nextStart.published, true);
     assert.equal(
-      await readRejectedClient(rejectedPath, "1.0.0"),
+      await pendingCandidateFingerprint(artifacts, supersedingCandidate.fingerprint),
       supersedingCandidate.fingerprint,
     );
-    const blockedCount = counted();
-    const blocked = await makeClient(blockedCount.fetch).update({
-      blockedFingerprint: supersedingCandidate.fingerprint,
-    });
-    assert.equal(blocked.blocked, true);
-    assert.equal(blockedCount.counter.fetches, 1);
+    assert.equal((await readFile(join(artifacts, "version.json"))).toString(), thirdVersion.toString());
+    assert.equal((await readFile(join(`${artifacts}.previous`, "version.json"))).toString(), ver.toString());
 
     // A different upstream client gets one fresh attempt and is promoted by
     // the first-frame milestone.
@@ -226,9 +218,7 @@ describe("integration: patch updater", () => {
     store.set(fourthVersionHash, fourthVersion);
     versionEntry.size = fourthVersion.length;
     versionEntry.chunkHashes = [fourthVersionHash];
-    const freshCandidate = await client2.update({
-      blockedFingerprint: supersedingCandidate.fingerprint,
-    });
+    const freshCandidate = await client2.update();
     assert.equal(
       await pendingCandidateFingerprint(artifacts, freshCandidate.fingerprint),
       freshCandidate.fingerprint,
@@ -236,14 +226,12 @@ describe("integration: patch updater", () => {
     assert.equal(
       await confirmClientCandidate({
         artifacts,
-        rejectedPath,
         expectedFingerprint: freshCandidate.fingerprint,
       }),
       freshCandidate.fingerprint,
     );
     await assert.rejects(() => stat(`${artifacts}.previous`));
     await assert.rejects(() => stat(join(artifacts, ".candidate.json")));
-    assert.equal(await readRejectedClient(rejectedPath, "1.0.0"), null);
 
     // Startup restores the last complete directory if a swap was interrupted.
     await rename(artifacts, `${artifacts}.previous`);
@@ -257,12 +245,9 @@ describe("integration: patch updater", () => {
     // Same-size corruption must not fool the updater's unchanged fast path.
     await writeFile(join(artifacts, "Gw.jspi.js"), Buffer.alloc(js.length, 0x58));
     const repair = counted();
-    const repaired = await makeClient(repair.fetch).update({
-      blockedFingerprint: freshCandidate.fingerprint,
-    });
+    const repaired = await makeClient(repair.fetch).update();
     assert.equal((await readFile(join(artifacts, "Gw.jspi.js"))).toString(), js.toString());
     assert.equal(repair.counter.fetches, 1);
-    assert.equal(repaired.blocked, false);
     assert.equal(await pendingCandidateFingerprint(artifacts, repaired.fingerprint), null);
     await assert.rejects(() => stat(`${artifacts}.previous`));
 

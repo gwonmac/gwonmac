@@ -4,7 +4,7 @@
  */
 import { ProofRefusal } from "./stage-refusal.js";
 import { concat } from "../../main/core/wasm-binary.js";
-import { partyInviteEnqueue, whisperConfigure, whisperEnqueue, whisperDrain } from "./enhancement-whisper-transform.js";
+import { partyInviteEnqueue, whisperConfigure, whisperEnqueue, whisperDrain, whisperRefused } from "./enhancement-whisper-transform.js";
 import { resignConfigure, resignEnqueue, resignExecute, resignDrain } from "./enhancement-resign-transform.js";
 import { chatPrintConfigure, chatPrintDrain, chatPrintEnqueue } from "./enhancement-chat-print-transform.js";
 import {
@@ -338,6 +338,28 @@ export function applyFeatureContributions(
   const drainFunctionIndex = appendFunction(
     required(typeIndices.commandDrain, "command drain function type"),
     commandDrain(
+      required(resolution.commandGate, "command gate"),
+      // Chat print stays on this Mac. A character switch leaves the map, and its
+      // executor checks the live state for each step itself.
+      concat(
+        capabilities.chatPrint ? chatPrintDrain(globalIndices.commandPending,
+          globalIndices.chatPrintPointer, globalIndices.chatPrintEnabled,
+          { validator: resolution.chatPrint.validator.functionIndex,
+            producer: resolution.chatFiltering.producer.functionIndex })
+          : new Uint8Array(),
+        capabilities.characterSwitchAction
+          ? characterActionDrain(
+              globalIndices.commandPending,
+              globalIndices.commandArgumentBase,
+              globalIndices.characterPayload,
+              globalIndices.characterEnabled,
+              required(characterExecuteIndex, "character action executor"),
+            )
+          : new Uint8Array(),
+      ),
+      capabilities.whisperChat
+        ? whisperRefused(globalIndices.commandPending, globalIndices.whisperPointer, globalIndices.whisperEnabled)
+        : new Uint8Array(),
       commands,
       globalIndices.commandPending,
       globalIndices.commandArgumentBase,
@@ -376,15 +398,6 @@ export function applyFeatureContributions(
             },
           )
         : null,
-      capabilities.characterSwitchAction
-        ? characterActionDrain(
-            globalIndices.commandPending,
-            globalIndices.commandArgumentBase,
-            globalIndices.characterPayload,
-            globalIndices.characterEnabled,
-            required(characterExecuteIndex, "character action executor"),
-          )
-        : null,
       quickItemMove === null
         ? null
         : quickItemMoveDrain(
@@ -399,11 +412,6 @@ export function applyFeatureContributions(
         capabilities.whisperChat ? whisperDrain(globalIndices.commandPending,
           globalIndices.whisperPointer, globalIndices.whisperEnabled, resolution.whisperChat.functionIndex,
           { hookGlobal: globalIndices.whisperHook, dispatchType: typeIndices.whisperDispatch })
-          : new Uint8Array(),
-        capabilities.chatPrint ? chatPrintDrain(globalIndices.commandPending,
-          globalIndices.chatPrintPointer, globalIndices.chatPrintEnabled,
-          { validator: resolution.chatPrint.validator.functionIndex,
-            producer: resolution.chatFiltering.producer.functionIndex })
           : new Uint8Array(),
       ),
     ),

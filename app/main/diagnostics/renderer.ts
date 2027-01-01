@@ -25,7 +25,7 @@ import {
   captureOwnsWebContents,
 } from "./capture.js";
 import { logEvent, recordEvent, recorder } from "./recorder.js";
-import { asRendererFingerprint } from "./schema-fields.js";
+import { asRendererFingerprint, asWasmStack } from "./schema-fields.js";
 
 interface RendererDiagnosticState {
   clockOffsetUs: number;
@@ -173,6 +173,11 @@ export function recordRendererMetrics(
   recorder.count("cache.coalesced", value.coalesced, ownerId);
   recorder.count("gl.programQueryHits", value.glProgramQueryHits, ownerId);
   recorder.count("gl.programQueryMisses", value.glProgramQueryMisses, ownerId);
+  recorder.count("gl.strayErrors", value.glStrayErrors, ownerId);
+  recorder.count("gl.strayOutOfMemory", value.glStrayOutOfMemory, ownerId);
+  recorder.count("gl.depthUnitKept", value.glDepthUnitKept, ownerId);
+  recorder.count("gl.textureStorageRejected", value.glTextureStorageRejected, ownerId);
+  recorder.count("gl.textureStorageOutOfMemory", value.glTextureStorageOutOfMemory, ownerId);
   recorder.count("socket.rendererSendCalls", value.socketSendCalls, ownerId);
   recorder.count("socket.rendererPayloadBytes", value.socketPayloadBytes, ownerId);
   recorder.setPeak(
@@ -382,6 +387,7 @@ export function recordRendererMilestone(
         clockSynchronized,
         ...fields,
         fingerprint: asRendererFingerprint(fields.fingerprint),
+        stack: asWasmStack(fields.stack),
       }, at, ownerId);
       return;
     case "wasm.exit":

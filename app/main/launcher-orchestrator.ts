@@ -42,6 +42,8 @@ export interface LauncherOrchestratorOptions {
   readonly state: LauncherStateStore;
   /** The served client, or null before one is ready. */
   readonly activeClient: () => Readonly<{ servedBecause: NoticeCode | null }> | null;
+  /** Replaces an outdated client before the first game opens; afterwards `activeClient` may be null. */
+  readonly refreshClient: () => Promise<void>;
   readonly getProgress: () => DownloadProgress;
   readonly getAppUpdate: () => AppUpdateState;
   readonly getSettings: () => AppSettings;
@@ -61,6 +63,8 @@ export interface LauncherOrchestratorOptions {
 export class LauncherOrchestrator {
   private readonly options: LauncherOrchestratorOptions;
   private revision = 0;
+  /** While Play looks for a newer client, a progress tick must not open the older one. */
+  private refreshing = false;
 
   constructor(options: LauncherOrchestratorOptions) {
     this.options = options;
@@ -130,8 +134,7 @@ export class LauncherOrchestrator {
 
   async play(ids: readonly ProfileId[]): Promise<void> {
     this.options.accounts.validateOpenable(ids);
-    const playable = this.options.activeClient() !== null || this.options.allowUnreadyLaunch === true;
-    if (!playable && this.options.getProgress().phase === "error") {
+    if (!this.playable() && this.options.getProgress().phase === "error") {
       // Repair is one global launcher state, not a profile launch failure.
       // Keep the command idempotent so a stale renderer action cannot turn
       // that already-presented state into an unhandled IPC rejection.
@@ -146,8 +149,21 @@ export class LauncherOrchestrator {
     );
     const queued = this.options.accounts.queue(ids.filter((id) => active.has(id)));
     // Without a playable client the queue waits until clientChanged drains it.
-    if (playable && queued.length > 0) await this.options.accounts.drain(queued);
+    if (queued.length > 0) {
+      this.publish();
+      this.refreshing = true;
+      try {
+        await this.options.refreshClient();
+      } finally {
+        this.refreshing = false;
+      }
+      if (this.playable()) await this.options.accounts.drain(queued);
+    }
     this.publish();
+  }
+
+  private playable(): boolean {
+    return this.options.activeClient() !== null || this.options.allowUnreadyLaunch === true;
   }
 
   async show(id: ProfileId): Promise<void> {
@@ -167,7 +183,7 @@ export class LauncherOrchestrator {
       .map((profile) => profile.id);
     if (this.options.activeClient()) {
       // A running drain already takes every waiting profile.
-      if (waiting.length > 0 && !this.options.accounts.draining) {
+      if (waiting.length > 0 && !this.options.accounts.draining && !this.refreshing) {
         // Per-profile failures are already on each row; the launcher shows them.
         void this.options.accounts.drain(waiting).catch(() => undefined).finally(() => this.publish());
       }

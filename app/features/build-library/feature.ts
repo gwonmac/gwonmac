@@ -1,3 +1,5 @@
+import { readFloatingWindowPlacement, type FloatingWindowPlacement } from "../../shared/ui/window-placement.js";
+import { setting } from "../../shared/settings/define.js";
 import { defineFeature, featureSwitch } from "../define.js";
 
 export default defineFeature({
@@ -16,6 +18,20 @@ export default defineFeature({
      * shape indefinitely, so the read alias is permanent.
      */
     buildLibrary: featureSwitch(true, { tools: true, alias: "teamManagement" }),
+    /** Where the player moved and sized the Build Library window, normalized to the game window; null is its default place. */
+    buildLibraryWindowPosition: setting.position(
+      null,
+      (value): FloatingWindowPlacement | null | undefined => value === null ? null : readFloatingWindowPlacement(value),
+      {
+        hub: true,
+        rendererWritable: true,
+        tools: true,
+        error: "Build Library window position is invalid",
+        launcherError: "Build Library window position is invalid",
+        label: "Build Library window position",
+        help: "Drag or resize the Build Library window in a game window. Put back returns it to its default place and size.",
+      },
+    ),
   },
   region: "non-pvp",
   /** Saved authoring opens anywhere; observation and Apply keep their region gates. */

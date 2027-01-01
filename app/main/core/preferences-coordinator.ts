@@ -14,10 +14,22 @@ import type {
 import { AtomicPublicationUnconfirmedError } from "./atomic-file.js";
 import { Mutex } from "./mutex.js";
 import { DEFAULT_SETTINGS, type AppSettings } from "../../shared/settings/index.js";
-import { loadSettings, saveSettings } from "./settings.js";
+import { reportSetAside } from "./json-document.js";
+import { loadSettings as readSettingsFile, saveSettings } from "./settings.js";
 import { launcherShortcutPatch } from "./launcher-tools.js";
 import { globalToolPatch, type SettingsWrite } from "../../shared/launcher-contracts.js";
 import type { ShortcutAction, ShortcutBinding } from "../../shared/keyboard-shortcuts.js";
+
+/**
+ * Startup reports what it had to repair (startup-state.ts). Damage after that comes from outside
+ * the app, and is told like that of any other document. Without a backup the file is still as it
+ * was, so there is nothing to tell.
+ */
+function loadSettings(path: string): Promise<AppSettings> {
+  return readSettingsFile(path, ({ backupPath }) => {
+    if (backupPath !== null) reportSetAside("settings");
+  });
+}
 
 async function travelDomain() {
   const [shared, stored] = await Promise.all([

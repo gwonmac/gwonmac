@@ -75,14 +75,16 @@ launch serves the same verified candidate again; closing the launcher is not
 evidence that the game client failed.
 
 If the renderer crashes while the candidate is being served, before or after its
-first frame, `ClientRuntime`
-rejects that exact client fingerprint for the current host version. It restores
-the verified previous generation when one exists. The active client keeps the
-reason it is served (`servedBecause`), so the launcher shows it for the whole
-session. A 90-second start timeout is not evidence against the client. An
-explicit player retry
-clears only that rejection record and gives the exact candidate one fresh
-attempt; downloaded chunks and user data are unchanged.
+first frame, `ClientRuntime` restores the verified previous generation when one
+exists, for the rest of this app session. The active client keeps the reason it
+is served (`servedBecause`), so the launcher shows it for the whole session. A
+90-second start timeout is not evidence against the client.
+
+The rollback is not kept on disk. One crash does not prove a client broken, and
+ArenaNet refuses an outdated client ("Your client may be out of date"). Each app
+start therefore tries the current client again, and a client that crashes each
+time costs one automatic recovery per start. An explicit player retry restarts
+the app; downloaded chunks and user data are unchanged.
 
 Invalid or legacy state that cannot be verified never becomes rollback state.
 
@@ -131,7 +133,8 @@ existing proportional spacing adjustment for interface text.
 The local archive remains the source of truth. GWonMac does not commit, cache,
 package, or redistribute the game glyphs or the converted font. If the file is
 missing or ArenaNet changes its format, the request fails closed and the theme
-uses its existing Palatino-compatible serif fallback. Characters outside basic
+uses its existing Palatino-compatible serif fallback. A read that
+failed is tried again when the next game window asks. Characters outside basic
 ASCII also use that fallback.
 
 At startup, the native store scans chunk residency once. It updates the
@@ -210,6 +213,15 @@ pass and no game is using the current generation (or on the next restart).
 Until that architecture exists, startup keeps the update check before client
 activation rather than adding a second generation owner or replacing active
 artifacts.
+
+### An app that stays open
+
+The launcher can stay open for days, and ArenaNet can publish a client in that
+time. Before Play opens the first game, `refreshBeforePlay` asks ArenaNet again
+when the last answer is older than one hour. It waits five seconds at most. A
+newer client withdraws the active one and runs the same update as an app start;
+the launch queue opens the game when the new client is ready. Without an answer,
+or while a game is open, the active client stays.
 
 ## Application update boundary
 

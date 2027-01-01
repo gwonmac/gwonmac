@@ -9,12 +9,12 @@
 import type { AppSettings } from "../shared/settings/index.js";
 import type { Block } from "./game-blocks.js";
 
-type PlacementKey = "tradeChatWindowPosition" | "whispersWindowPosition" | "whispersIconPosition";
+type PlacementKey = "buildLibraryWindowPosition" | "tradeChatWindowPosition" | "whispersWindowPosition" | "whispersIconPosition";
 
 export function settingPlacement<Key extends PlacementKey>({ key, storedKey, parse, settings }: {
   key: Key;
-  /** The browser storage entry the place used to live in. */
-  storedKey: string;
+  /** The browser storage entry the place used to live in; absent for a place that never had one. */
+  storedKey?: string;
   parse(stored: string | null): NonNullable<AppSettings[Key]> | null;
   settings: Pick<Block<Readonly<Pick<AppSettings, Key>>>, "subscribe">;
 }) {
@@ -39,7 +39,7 @@ export function settingPlacement<Key extends PlacementKey>({ key, storedKey, par
       const setting: Place | null = current[key] ?? null;
       if (!checked) {
         checked = true;
-        const stored = takeStoredPlace(storedKey);
+        const stored = storedKey === undefined ? null : takeStoredPlace(storedKey);
         if (setting === null && stored !== null) { moved = stored; save(stored); }
       }
       if (setting !== null) moved = null;

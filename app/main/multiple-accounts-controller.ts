@@ -26,6 +26,7 @@ import {
   AccountTemplateSessions,
   loadAccountTemplateLibrary,
   saveAccountTemplateLibrary,
+  withUnsavedTemplates,
 } from "./core/account-template-library.js";
 import {
   AmbiguousAccountCreationError,
@@ -52,6 +53,7 @@ import {
 } from "./core/profile-runtime.js";
 import { SteamSessionStore } from "./core/steam-session.js";
 import { forgetRendererDiagnosticsOwner } from "./diagnostics.js";
+import { multiProfilePaths } from "./core/paths.js";
 import type { GamePaths } from "./paths.js";
 import {
   installGwProtocolHandlerForSession,
@@ -434,7 +436,7 @@ export class MultipleAccountsController {
         cancelId: 1,
         message: `Permanently delete “${profile.name}”?`,
         detail:
-          "Its saved login, Guild Wars files, private templates, builds, and window state cannot be recovered. Shared libraries and Single Account data stay untouched.",
+          "Its saved login, Guild Wars files, private templates, builds, Elite Skills list, and window state cannot be recovered. Shared libraries and Single Account data stay untouched.",
       });
       if (response !== 0) return this.state();
 
@@ -475,7 +477,11 @@ export class MultipleAccountsController {
     });
   }
 
-  loadTemplates(win: BrowserWindow): Promise<AccountTemplateLibrary | null> {
+  /** `folder` is what the game's folder holds before this launch makes it match the library. */
+  loadTemplates(
+    win: BrowserWindow,
+    folder: readonly TemplateExportEntry[],
+  ): Promise<AccountTemplateLibrary | null> {
     return this.templatesLock.run(async () => {
       const context = windowRegistry.contextForWebContents(win.webContents.id);
       if (context?.role !== "game") return null;
@@ -488,9 +494,14 @@ export class MultipleAccountsController {
       const profile = this.profileFor(context.profileId);
       this.templateSessions.forget(win);
       this.unreadTemplates.delete(win);
+      const shared = profile.templates === "shared";
+      const receivedFile = multiProfilePaths(this.options.paths, profile.id).templates;
+      let stored: AccountTemplateLibrary | null;
       let library: AccountTemplateLibrary | null;
       try {
-        library = await loadAccountTemplateLibrary(storage.templates);
+        stored = await loadAccountTemplateLibrary(storage.templates);
+        const received = shared ? (await loadAccountTemplateLibrary(receivedFile))?.entries ?? [] : [];
+        library = stored && withUnsavedTemplates(stored, received, folder);
       } catch (error) {
         // Not damage, so the file stays as it is. The account starts with the game's own
         // templates, and this window saves nothing over a library it never received.
@@ -498,8 +509,17 @@ export class MultipleAccountsController {
         this.unreadTemplates.add(win);
         return null;
       }
-      if (profile.templates === "shared") {
-        this.templateSessions.begin(win, library ?? { revision: 0, entries: [] });
+      if (library && library !== stored) {
+        try {
+          stored = await saveAccountTemplateLibrary(storage.templates, library);
+        } catch (error) {
+          // The folder still gets them, and the next save or launch tries again.
+          console.error("Unsaved account templates could not be added", errorCode(error));
+        }
+      }
+      if (shared) {
+        this.templateSessions.begin(win, stored ?? { revision: 0, entries: [] });
+        if (stored) await this.rememberReceivedTemplates(receivedFile, stored.entries);
       }
       return library;
     });
@@ -533,7 +553,27 @@ export class MultipleAccountsController {
         publish: (library) =>
           saveAccountTemplateLibrary(this.options.paths.multiSharedTemplates, library),
       });
+      await this.rememberReceivedTemplates(
+        multiProfilePaths(this.options.paths, profile.id).templates,
+        entries,
+      );
     });
+  }
+
+  /**
+   * What a shared library and this account's folder last had in common, in the file a private
+   * library would use. It only tells an unsaved template from one another account deleted, so
+   * a failure costs at most a deleted template that comes back.
+   */
+  private async rememberReceivedTemplates(
+    filePath: string,
+    entries: readonly TemplateExportEntry[],
+  ): Promise<void> {
+    try {
+      await saveAccountTemplateLibrary(filePath, { revision: 0, entries });
+    } catch (error) {
+      console.error("Received account templates could not be noted", errorCode(error));
+    }
   }
 
   private activeWorkspace(): MultiWorkspace {

@@ -1,7 +1,11 @@
 /**
  * Composes map painters into bounded textures for native Mission and World Map.
  * These canvases stay detached; only each game's map draw event presents them.
+ * No native call runs inside a suspended client frame (client-frame.ts): a publish there would
+ * run the client's pending draws from our call, which must not wait for a file as the client can.
  */
+import { betweenClientFrames, clientFrameUnfinished, nativeGraphicsCall } from "../../../renderer/client-frame.js";
+import { copyPixelsToNative } from "../../../renderer/native-pixels.js";
 import { disposeCartographyResources } from "./cartography-lifecycle.js";
 import { NATIVE_PUBLISH_BUSY } from "../../../shared/native-publish.js";
 import { CARTOGRAPHY_MAP_GRAPHICS_SURFACES, NATIVE_MAP_GRAPHICS_HEADER_BYTES, NATIVE_MAP_GRAPHICS_MAGIC,
@@ -48,8 +52,8 @@ export function createNativeMapGraphicsLayer(exports: WebAssembly.Exports, docum
   const memory = exports.memory; const malloc = exports.malloc; const free = exports.free;
   const cartography = owned === CARTOGRAPHY_MAP_GRAPHICS_SURFACES;
   const surfaces = owned.map((name) => {
-    const publish = exports[`gwonmac_${name}_graphics_publish`];
-    const hide = exports[`gwonmac_${name}_graphics_hide`];
+    const publish = nativeGraphicsCall(exports, `gwonmac_${name}_graphics_publish`);
+    const hide = nativeGraphicsCall(exports, `gwonmac_${name}_graphics_hide`);
     const serial = exports[`gwonmac_${name}_graphics_serial`];
     if (typeof publish !== "function" || typeof hide !== "function" || !(serial instanceof WebAssembly.Global)) return null;
     return { name, publish, hide, serial, canvas: document.createElement("canvas"), version: "", nextSerial: 0,
@@ -60,7 +64,7 @@ export function createNativeMapGraphicsLayer(exports: WebAssembly.Exports, docum
   let disposed = false;
   const withdraw = (surface: NativeMapGraphicsSurface) => {
     const target = surfaces.find((item) => item?.name === surface);
-    if (target) { target.waiting = null; target.hide(); target.version = ""; }
+    if (target) { target.waiting = null; betweenClientFrames(target, () => { target.hide(); }); target.version = ""; }
   };
   const reset = () => { for (const name of owned) withdraw(name); };
   const view = document.defaultView;
@@ -82,6 +86,8 @@ export function createNativeMapGraphicsLayer(exports: WebAssembly.Exports, docum
   const send = (target: Target, surface: NativeMapGraphicsSurface, key: string, magic: number, area: number, continent: number,
     count: number, floats: Float32Array, floatOffset: number, pixels: Uint8ClampedArray, width: number, height: number): boolean => {
     if (!(memory instanceof WebAssembly.Memory) || typeof malloc !== "function" || typeof free !== "function") { withdraw(surface); return false; }
+    // The client is suspended inside its own frame: the next update sends this again.
+    if (clientFrameUnfinished()) return true;
     const pixelsAt = magic === NATIVE_MAP_QUADS_MAGIC ? NATIVE_MAP_GRAPHICS_HEADER_BYTES + count * NATIVE_MAP_QUAD_BYTES : NATIVE_MAP_GRAPHICS_HEADER_BYTES;
     const bytes = pixelsAt + pixels.length;
     // The certified wasm32 allocator returns signed i32 bits, including addresses above 2 GiB.
@@ -96,13 +102,7 @@ export function createNativeMapGraphicsLayer(exports: WebAssembly.Exports, docum
       [magic, bytes, area, width, height, target.nextSerial, continent, count]
         .forEach((value, index) => header.setUint32(index * 4, value, true));
       floats.forEach((value, index) => header.setFloat32(floatOffset + index * 4, value, true));
-      // RGBA to BGRA, one pixel per step: a full map holds four million, and this runs inside a frame.
-      const input = new Uint32Array(pixels.buffer, pixels.byteOffset, pixels.length / 4);
-      const output = new Uint32Array(memory.buffer, region + pixelsAt, input.length);
-      for (let at = 0; at < input.length; at += 1) {
-        const pixel = input[at]!;
-        output[at] = (pixel & 0xff00ff00) | ((pixel & 0xff) << 16) | ((pixel >>> 16) & 0xff);
-      }
+      copyPixelsToNative(pixels, memory, region + pixelsAt);
       const result = target.publish(region, bytes);
       // Busy: the native renderer still holds the texture. Keep it and retry.
       if (result === 1) target.version = key;

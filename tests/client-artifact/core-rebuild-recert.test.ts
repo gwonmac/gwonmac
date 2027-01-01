@@ -85,6 +85,15 @@ test("Core proofs survive the retained client rebuild and fail locally", {
     build.cursorEvent.layout.cursorShowCount,
     build.cursorEvent.layout.cursorActiveArt + 8,
   );
+  const placement = ({ layout }: NonNullable<typeof build.cursorEvent>) => [
+    layout.cursorOwner, layout.cursorHovered, layout.cursorButtons,
+    layout.cursorDefaultArt, layout.cursorElementSlot, layout.cursorArtPending,
+  ];
+  const { cursorActiveArt } = build.cursorEvent.layout;
+  assert.deepEqual(placement(build.cursorEvent), [
+    cursorActiveArt - 8, cursorActiveArt + 140, cursorActiveArt + 128,
+    cursorActiveArt - 192, 68, 16,
+  ]);
   assert.equal(
     build.preGameControls.layout.frameCount,
     build.preGameControls.layout.frameArray + 8,
@@ -111,6 +120,20 @@ test("Core proofs survive the retained client rebuild and fail locally", {
   assert.equal(cursorRefusal.featureVerdicts?.nativeCursor.status, "changed");
   assert.equal(cursorRefusal.featureVerdicts?.playRegionObservation.status, "proved");
   assert.equal(cursorRefusal.featureVerdicts?.preGameControls.status, "proved");
+
+  // Without proof of who owns the cursor, the game's own cursor stays.
+  const showElementCursor = [...module.bodies.keys()].filter((index) => {
+    const body = module.bodies[index]!;
+    return body.byteLength === 190
+      && paddedIndex(cursorActiveArt - 8).every((byte, at) => body[184 + at] === byte);
+  });
+  assert.equal(showElementCursor.length, 1);
+  const unplaced = verifyLocalClientBytes(rewriteCode(bytes, (bodies) => {
+    const body = bodies[showElementCursor[0]!]!;
+    body[184] = body[184]! ^ 4;
+  }), CORE_CAPABILITIES);
+  assert.equal(unplaced.featureVerdicts?.nativeCursor.status, "proved");
+  assert.deepEqual(placement(unplaced.enhancementBuild!.cursorEvent!), [0, 0, 0, 0, 0, 0]);
 
   const areaInfo = build.playRegionObservation.layout.areaInfo;
   const areaNeedle = paddedIndex(areaInfo);

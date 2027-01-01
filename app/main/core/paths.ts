@@ -54,7 +54,6 @@ export interface GamePaths {
   game: string;
   artifacts: string;
   previousArtifacts: string;
-  rejectedClient: string;
   /** This install's signed record of the last complete verifier pass. */
   clientVerdict: string;
   compatibility: string;
@@ -63,6 +62,8 @@ export interface GamePaths {
   friendObserver: string;
   nativeDoubleClick: string;
   soundDecodeRepair: string;
+  keyLabelRepair: string;
+  shaderScaleRepair: string;
   /** Derived-module caches of Core launches; see `launchCacheRoots`. */
   coreDerived: string;
   texturePacks: string;
@@ -103,7 +104,6 @@ export function gamePaths(userData: string): GamePaths {
     game,
     artifacts,
     previousArtifacts: clientGenerationPaths(artifacts).previous,
-    rejectedClient: path.join(game, "rejected-client.json"),
     clientVerdict: path.join(game, "client-verdict.json"),
     compatibility: path.join(game, "compatibility"),
     enhancements: path.join(game, "enhancements"),
@@ -111,6 +111,8 @@ export function gamePaths(userData: string): GamePaths {
     friendObserver: path.join(game, "friend-observer"),
     nativeDoubleClick: path.join(game, "double-click"),
     soundDecodeRepair: path.join(game, "sound-decode-repair"),
+    keyLabelRepair: path.join(game, "key-label-repair"),
+    shaderScaleRepair: path.join(game, "shader-scale-repair"),
     coreDerived: path.join(game, "core"),
     texturePacks,
     texturePackSelection: path.join(texturePacks, "selection.json"),
@@ -189,6 +191,8 @@ export function launchCacheRoots(
   friendObserver: string;
   nativeDoubleClick: string;
   soundDecodeRepair: string;
+  keyLabelRepair: string;
+  shaderScaleRepair: string;
 }> {
   if (launch === "tools") {
     return {
@@ -196,6 +200,8 @@ export function launchCacheRoots(
       friendObserver: paths.friendObserver,
       nativeDoubleClick: paths.nativeDoubleClick,
       soundDecodeRepair: paths.soundDecodeRepair,
+      keyLabelRepair: paths.keyLabelRepair,
+      shaderScaleRepair: paths.shaderScaleRepair,
     };
   }
   return {
@@ -203,6 +209,8 @@ export function launchCacheRoots(
     friendObserver: path.join(paths.coreDerived, "friend-observer"),
     nativeDoubleClick: path.join(paths.coreDerived, "double-click"),
     soundDecodeRepair: path.join(paths.coreDerived, "sound-decode-repair"),
+    keyLabelRepair: path.join(paths.coreDerived, "key-label-repair"),
+    shaderScaleRepair: path.join(paths.coreDerived, "shader-scale-repair"),
   };
 }
 

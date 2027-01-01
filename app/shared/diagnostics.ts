@@ -135,6 +135,11 @@ const RENDERER_NUMERIC_METRICS = [
   "coalesced",
   "glProgramQueryHits",
   "glProgramQueryMisses",
+  "glStrayErrors",
+  "glStrayOutOfMemory",
+  "glDepthUnitKept",
+  "glTextureStorageRejected",
+  "glTextureStorageOutOfMemory",
   "memoryCacheBytes",
   "memoryCacheChunks",
   "pendingChunks",
@@ -380,6 +385,8 @@ export interface RendererMilestoneFieldsByName {
     reasonKind: WasmAbortReasonKind;
     fingerprint: string;
     heapBytes: number;
+    /** Client functions, innermost first, as `function:offset` numbers; empty when unknown. */
+    stack: string;
   };
   /** A non-zero client exit: the other way the running game dies. */
   "wasm.exit": { code: number; heapBytes: number };

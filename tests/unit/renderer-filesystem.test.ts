@@ -17,8 +17,15 @@ function fixture(options: {
   restoreError?: unknown;
   persistError?: unknown;
   syncNever?: boolean;
+  templatesChanged?: () => void;
+  savingFailed?: (failing: boolean) => void;
+  save?: (callback: SyncCallback) => void;
 } = {}) {
   const calls: string[] = [];
+  const IDBFS = {
+    queuePersist() { calls.push("autosave"); },
+    syncfs(_mount: unknown, _populate: boolean, callback: SyncCallback) { options.save?.(callback); },
+  };
   const failures: unknown[] = [];
   const fileSystem = {
     lookupPath(value: string) {
@@ -28,6 +35,9 @@ function fixture(options: {
     open(value: unknown) {
       calls.push(`open:${String(value)}`);
       return {};
+    },
+    close(stream: { path?: string; flags?: number }) {
+      calls.push(`close:${stream.path}`);
     },
     rename(oldPath: string, newPath: string) {
       calls.push(`rename:${oldPath}:${newPath}`);
@@ -81,7 +91,7 @@ function fixture(options: {
   };
   const realSetTimeout = globalThis.setTimeout;
   const realClearTimeout = globalThis.clearTimeout;
-  Object.assign(globalThis, { FS: fileSystem, IDBFS: {} });
+  Object.assign(globalThis, { FS: fileSystem, IDBFS });
   if (options.syncNever) {
     Object.assign(globalThis, {
       setTimeout: (callback: () => void) => {
@@ -94,6 +104,8 @@ function fixture(options: {
   try {
     installGameFilesystem({
       module,
+      ...(options.templatesChanged ? { templatesChanged: options.templatesChanged } : {}),
+      ...(options.savingFailed ? { savingFailed: options.savingFailed } : {}),
       failed(error) {
         failures.push(error);
       },
@@ -117,7 +129,7 @@ function fixture(options: {
     Reflect.deleteProperty(globalThis, "FS");
     Reflect.deleteProperty(globalThis, "IDBFS");
   }
-  return { calls, failures, fileSystem };
+  return { calls, failures, fileSystem, IDBFS };
 }
 
 test("mounts, restores, prepares, and persists the game filesystem before main", () => {
@@ -177,6 +189,22 @@ test("normalizes Guild Wars desktop template paths at the filesystem boundary", 
   ]);
 });
 
+test("reports each finished template change, and nothing else", () => {
+  let changes = 0;
+  const { fileSystem } = fixture({ templatesChanged: () => { changes += 1; } });
+  const changesAfter = (action: () => void) => {
+    changes = 0;
+    action();
+    return changes;
+  };
+  const template = "/app:/Templates/Skills/Shockaxe.txt";
+  assert.equal(changesAfter(() => fileSystem.close({ path: template, flags: 0o1101 })), 1);
+  assert.equal(changesAfter(() => fileSystem.unlink("Templates\\Skills\\Shockaxe.txt")), 1);
+  assert.equal(changesAfter(() => fileSystem.rename("Templates\\Equipment\\A.txt", "Templates\\Equipment\\B.txt")), 1);
+  assert.equal(changesAfter(() => fileSystem.close({ path: template, flags: 0 })), 0);
+  assert.equal(changesAfter(() => fileSystem.close({ path: "/app:/gw.cfg", flags: 2 })), 0);
+});
+
 test("blocks game startup and reports an IndexedDB restore failure", () => {
   const error = new Error("restore failed");
   const result = fixture({ restoreError: error });
@@ -186,6 +214,21 @@ test("blocks game startup and reports an IndexedDB restore failure", () => {
     result.calls.includes("remove:gw-persistent-filesystem"),
     false,
   );
+});
+
+test("saves nothing over the stored files until they are back in the folder", () => {
+  const save = ({ calls, fileSystem, IDBFS }: ReturnType<typeof fixture>) => {
+    calls.length = 0;
+    let answered = false;
+    fileSystem.syncfs(false, (error) => { answered = error === undefined; });
+    IDBFS.queuePersist();
+    assert.ok(answered, "the closing window gets its answer");
+    return calls;
+  };
+  // Closed after the restore failed, and while it still runs.
+  assert.deepEqual(save(fixture({ restoreError: new Error("restore failed") })), []);
+  assert.deepEqual(save(fixture({ syncNever: true })), []);
+  assert.deepEqual(save(fixture()), ["sync:false", "autosave"]);
 });
 
 test("blocks game startup when the directory invariant cannot be persisted", () => {
@@ -206,4 +249,29 @@ test("blocks game startup when IndexedDB synchronization stalls", () => {
     result.calls.includes("remove:gw-persistent-filesystem"),
     false,
   );
+});
+
+test("a save that fails during play is told once, tried again, and told when it works", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const told: boolean[] = [];
+  let error: Error | undefined;
+  const { calls, IDBFS } = fixture({
+    savingFailed: (failing) => { told.push(failing); },
+    save: (callback) => callback(error),
+  });
+  const autosave = () => IDBFS.syncfs({}, false, () => undefined);
+  autosave();
+  assert.deepEqual(told, []);
+  error = new Error("QuotaExceededError");
+  autosave();
+  autosave();
+  assert.deepEqual(told, [true]);
+  calls.length = 0;
+  t.mock.timers.tick(30_000);
+  assert.deepEqual(calls, ["sync:false"], "one retry");
+  error = undefined;
+  autosave();
+  assert.deepEqual(told, [true, false]);
+  t.mock.timers.tick(60_000);
+  assert.deepEqual(calls, ["sync:false"]);
 });

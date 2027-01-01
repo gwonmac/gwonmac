@@ -17,10 +17,11 @@ test("all HUDs share cached artwork; countdowns, urgency and resize upload only 
       actualBoundingBoxAscent: text === "1" ? 31 : 33, actualBoundingBoxDescent: 0}),
     getImageData: () => ({data: new Uint8ClampedArray(1024 * 1024 * 4)})};
   const canvas = {width: 0, height: 0, getContext: () => context};
-  const view = new EventTarget();
+  const frames: (() => void)[] = [];
+  const view = Object.assign(new EventTarget(), {requestAnimationFrame: (callback: () => void) => frames.push(callback)});
   const document = {defaultView: view, createElement(tag: string) { assert.equal(tag, "canvas"); return canvas; }} as unknown as Document;
   const memory = new WebAssembly.Memory({initial: 80});
-  let uploads = 0, publications = 0, resets = 0, allocated = 0, freed = 0, atlasResult = 1;
+  let uploads = 0, publications = 0, resets = 0, allocated = 0, freed = 0, atlasResult = 1, labelResult = 1;
   const labels = new Map<number, number>();
   const positions = new Map<number, number[]>();
   const layer = createNativeHudLayer({memory,
@@ -30,6 +31,7 @@ test("all HUDs share cached artwork; countdowns, urgency and resize upload only 
     gwonmac_hud_label: (region: number, bytes: number) => {
       const v = new DataView(memory.buffer, region, bytes);
       assert.equal(v.getUint32(0, true), NATIVE_HUD_MAGIC); assert.equal(v.getUint32(4, true), bytes);
+      if (labelResult !== 1) return labelResult;
       const count = v.getUint32(20, true); labels.set(v.getUint32(8, true), count);
       const flags = v.getUint32(24, true);
       if (count > (flags ? 1 : 0)) positions.set(v.getUint32(8, true), [0, 4, 8, 12].map(at => v.getFloat32(HEADER + (flags ? 32 : 0) + at, true)));
@@ -83,8 +85,26 @@ test("all HUDs share cached artwork; countdowns, urgency and resize upload only 
   assert.equal(publications, publishedBeforeBusy);
   atlasResult = 1; layer.update("cooldowns", [{...item, parent: 99, text: "8", color: "#123456"}]);
   assert.equal(uploads, 3); assert.ok(publications > publishedBeforeBusy, "the retried repack publishes the labels");
-  view.dispatchEvent(new Event("gw:graphics-context-reset")); assert.equal(uploads, 4);
-  layer.dispose(); layer.dispose(); assert.equal(resets, 2); assert.equal(allocated, freed); assert.equal(canvas.width, 0);
+  // Nothing changes after a busy answer: the next frames send the same change until it is taken.
+  const nextFrame = () => { const due = frames.splice(0); for (const frame of due) frame(); return due.length; };
+  nextFrame();
+  atlasResult = 2; layer.update("cooldowns", [{...item, parent: 99, text: "8", color: "#654321"}]);
+  const refused = publications;
+  assert.equal(nextFrame(), 1); assert.equal(publications, refused);
+  atlasResult = 1; assert.equal(nextFrame(), 1);
+  assert.ok(publications > refused, "the atlas and its labels arrive without another change");
+  labelResult = 2; layer.update("effects", [{...item, parent: 55, child: 14, text: "3.3", color: "#e5ad52"}]); layer.update("cooldowns", [{...item, text: "7", color: "#654321"}]);
+  assert.equal(labels.get(0), 1); assert.equal(nextFrame(), 1, "one retry per frame, however many labels wait");
+  labels.clear(); labelResult = 1; assert.equal(nextFrame(), 1);
+  assert.equal(labels.get(8), 3); assert.equal(labels.get(0), 2);
+  assert.equal(nextFrame(), 0, "nothing runs once all labels are taken");
+  labelResult = 0; layer.update("cooldowns", [{...item, text: "4"}]);
+  assert.equal(nextFrame(), 0, "a refusal that is not busy is not repeated"); labelResult = 1;
+  const uploadsBeforeReset = uploads;
+  view.dispatchEvent(new Event("gw:graphics-context-reset")); assert.equal(uploads, uploadsBeforeReset + 1);
+  labelResult = 2; layer.update("cooldowns", [{...item, text: "5"}]);
+  layer.dispose(); layer.dispose();
+  const allocatedAtDispose = allocated; assert.equal(nextFrame(), 1); assert.equal(allocated, allocatedAtDispose, "no call after dispose"); assert.equal(resets, 2); assert.equal(allocated, freed); assert.equal(canvas.width, 0);
   layer.update("keys", []); assert.equal(allocated, freed);
 });
 

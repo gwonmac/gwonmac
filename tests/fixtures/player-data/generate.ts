@@ -181,12 +181,15 @@ try {
       await history.record(CHARACTER_B, 449);
     }
     if (tradeSaved) {
-      await new tradeSaved.TradeSavedStore(file("trade-saved.json")).set(custom
-        ? {
-            offers: [{ source: "kamadan", timestamp: 1_760_000_000_000, sender: "Fixture Seller", message: "WTS fixture item 5k", savedAt: 1_760_000_100_000 }],
-            players: [{ sender: "Fixture Seller", savedAt: 1_760_000_200_000 }],
-          }
-        : { offers: [], players: [] });
+      const store = new tradeSaved.TradeSavedStore(file("trade-saved.json"));
+      const offer = { source: "kamadan", timestamp: 1_760_000_000_000, sender: "Fixture Seller", message: "WTS fixture item 5k", savedAt: 1_760_000_100_000 };
+      const player = { sender: "Fixture Seller", savedAt: 1_760_000_200_000 };
+      // Releases up to v2026.11.0 and v1.0.0-beta.2 write the whole state; later ones write one change.
+      if (store.set) await store.set(custom ? { offers: [offer], players: [player] } : { offers: [], players: [] });
+      else {
+        await store.update({ kind: "offer", offer, saved: custom });
+        await store.update({ kind: "player", player, saved: custom });
+      }
     }
 
     const library = (build: string, team: string) => !custom ? EMPTY_LIBRARY : parseBuildLibrary({

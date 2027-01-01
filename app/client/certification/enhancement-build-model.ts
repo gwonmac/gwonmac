@@ -620,6 +620,8 @@ export interface KnownEnhancementBuild {
     storageFrameHash: number;
     tradeCartFrameHash: number;
     tradeDialogFrameHash: number;
+    /** The button that opens an incoming trade offer; it exists only until then. */
+    tradeViewFrameHash: number;
   }>;
   /** Exact reader and clock authority for player skill recharge timestamps. */
   skillCooldownObservation?: Readonly<{

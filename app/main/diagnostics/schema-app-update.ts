@@ -713,6 +713,18 @@ export const APP_AND_UPDATE_EVENT_SCHEMA = {
     level: "warn",
     fields: { code },
   },
+  "wasm.keyLabelRepairPrepareFailed": {
+    scope: "app",
+    subsystem: "wasm",
+    level: "warn",
+    fields: { code },
+  },
+  "wasm.shaderScaleRepairPrepareFailed": {
+    scope: "app",
+    subsystem: "wasm",
+    level: "warn",
+    fields: { code },
+  },
   "wasm.cartographyPrepareFailed": {
     scope: "app",
     subsystem: "wasm",
@@ -771,6 +783,18 @@ export const APP_AND_UPDATE_EVENT_SCHEMA = {
     scope: "app",
     subsystem: "update",
     level: "warn",
+    fields: { fingerprint: digestOrNull },
+  },
+  "client.recheckFailed": {
+    scope: "app",
+    subsystem: "update",
+    level: "info",
+    fields: { code },
+  },
+  "client.replacedBeforePlay": {
+    scope: "app",
+    subsystem: "update",
+    level: "info",
     fields: { fingerprint: digestOrNull },
   },
   "client.integrityMetadataReady": {

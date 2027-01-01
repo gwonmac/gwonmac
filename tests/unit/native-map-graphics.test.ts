@@ -163,6 +163,41 @@ test("map tiles absorb small pans and zoom animation; hover uses only a small ce
 });
 
 
+test("a map zoom paints nothing while the map moves and sharpens once at rest", async () => {
+  const {createNativeMapTile, nativeMapTileProjection} = await import("../../app/features/cartography/renderer/native-map-tile.js");
+  const at = (scale: number) => ({...projection, box: {...projection.box, width: 1600, height: 1000},
+    transform: {...projection.transform, a: scale, d: scale, e: 800 - 4000 * scale, f: 500 - 3000 * scale}});
+  for (const [name, direction] of [["in", 1], ["out", -1]] as const) {
+    const tiles = createNativeMapTile();
+    let now = 1000;
+    const before = tiles.project(at(1), now);
+    let view = at(1);
+    let shown = 0;
+    let hidden = false;
+    for (let frame = 1; frame <= 60; frame += 1) {
+      view = at(2 ** (direction * 2.5 * frame / 60));
+      const tile = tiles.project(view, now += 16);
+      if (tile === null) { hidden = true; continue; }
+      shown += 1;
+      assert.equal(tile, before, `zoom ${name}, frame ${frame}: painted again while the map moved`);
+      assert.equal(hidden, false, `zoom ${name}, frame ${frame}: the artwork flickered`);
+      const edge = (point: number, offset: number, scale: number) => (point - offset) / scale;
+      assert.ok(edge(0, tile.transform.e, tile.transform.a) <= edge(0, view.transform.e, view.transform.a)
+        && edge(tile.box.width, tile.transform.e, tile.transform.a) >= edge(1600, view.transform.e, view.transform.a)
+        && edge(0, tile.transform.f, tile.transform.d) <= edge(0, view.transform.f, view.transform.d)
+        && edge(tile.box.height, tile.transform.f, tile.transform.d) >= edge(1000, view.transform.f, view.transform.d),
+      `zoom ${name}, frame ${frame}: part of the map has no artwork`);
+    }
+    assert.ok(shown > 0 && hidden, `zoom ${name}: a small zoom keeps the artwork, a large one hides it`);
+    assert.equal(tiles.project(view, now + 100), null, "still hidden just after the zoom");
+    assert.deepEqual(tiles.project(view, now + 200), nativeMapTileProjection(view), "sharp once the zoom rests");
+  }
+  const tiles = createNativeMapTile();
+  tiles.project(at(1), 0);
+  const moved = {...at(1), transform: {...at(1).transform, a: 1.0000001, e: -9000}};
+  assert.deepEqual(tiles.project(moved, 16), nativeMapTileProjection(moved), "moving the map without a zoom stays sharp");
+});
+
 test("large cached map tiles retain remaining guidance above the detailed-marker budget", async () => {
   const {nativeMapTileProjection} = await import("../../app/features/cartography/renderer/native-map-tile.js");
   for (const surface of ["mission-map", "world-map"] as const) {
@@ -270,6 +305,7 @@ test("Compass ranges keep their texture and retry while the native renderer hold
   const image = {canvas: new CanvasPeer() as unknown as HTMLCanvasElement, version: "1"};
   range.update(image, 7); range.update(image, 7);
   assert.equal(uploads, 2, "a busy publish is retried"); assert.equal(hides, 0, "a busy publish never hides the ranges");
+  assert.equal(canvases[0]?.reads, 1, "artwork is read back once, however long the renderer stays busy");
   assert.equal(canvases[0]?.options?.willReadFrequently, true, "the upload canvas is read back on the CPU");
   result = 1; range.update(image, 7); range.update(image, 7);
   assert.equal(uploads, 3); assert.equal(hides, 0);

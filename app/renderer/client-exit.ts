@@ -15,7 +15,12 @@
  * callback is dropped from then on. Driving the loop past an abort left a
  * client that rendered and stayed connected while its timers never ran:
  * icons stayed blank and sounds were skipped with no visible failure.
+ *
+ * As the only driver of the main loop it also reports each run to client-frame.ts,
+ * which keeps native graphics calls out of a suspended frame.
  */
+
+import { clientFrameFinished, clientFrameStarted, clientInstalled } from "./client-frame.js";
 
 type WasmCallback = (...args: number[]) => unknown;
 type PromisingCallback = (...args: number[]) => Promise<unknown>;
@@ -66,6 +71,7 @@ export function installClientExit(options: ClientExitOptions): void {
   let promisingMainLoop: PromisingCallback | null = null;
   let scheduleGeneration = 0;
   let settled = false;
+  clientInstalled(() => settled || options.aborted());
 
   const fail = (error: unknown): void => {
     if (settled) return;
@@ -107,12 +113,15 @@ export function installClientExit(options: ClientExitOptions): void {
         fail(new Error("clean client exit lost the main-loop callback"));
         return;
       }
+      clientFrameStarted();
       void run(argument).then(
         () => {
           // A running tick schedules the next generation before it resolves.
           // The client's termination tick completes its cleanup and does not.
-          if (settled || generation !== scheduleGeneration) return;
-          settled = true;
+          const last = !settled && generation === scheduleGeneration;
+          if (last) settled = true;
+          clientFrameFinished();
+          if (!last) return;
           void Promise.resolve(options.onExit()).catch(options.onFailure);
         },
         fail,

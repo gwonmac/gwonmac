@@ -58,22 +58,23 @@ export const ARENANET_REQUEST_CEILING = 8;
  * glue's `getHeapMax()` returns exactly this. Every surface that reasons
  * about heap headroom — the renderer's watermark notice, the crash detail,
  * the diagnostics summary — derives from this one number, so a future client
- * built with a larger cap (`-sMAXIMUM_MEMORY=4GB` is the upstream ask) is a
- * one-line change here rather than a hunt for stale "2048 MiB" literals.
+ * built with another cap is a one-line change here rather than a hunt for
+ * stale "2048 MiB" literals.
  */
 export const WASM_HEAP_CAP_BYTES = 2_147_483_648;
 
 /**
- * The bounds a build template transfer is held to, in both directions.
+ * The bounds a build template is held to.
  *
  * One declaration because two processes enforce them and must not disagree:
  * `app/renderer/template-format.ts` applies them while parsing what a player
- * picked, and `app/main/template-export.ts` re-applies them to the payload that
- * arrives over IPC, which is the only version of these numbers that is a trust
- * boundary rather than a format rule.
+ * picked, and `app/shared/template-entries.ts` re-applies the two lengths to the
+ * payload that arrives over IPC, which is the only version of these numbers that
+ * is a trust boundary rather than a format rule.
  *
  * `entries` sits well past the game's own 550-per-root ceiling, so a real
- * collection is never refused; it is here to bound one gesture. `nameLength`
+ * collection is never refused; it bounds one import only. What the game already
+ * holds has no limit, in an export or in the account library. `nameLength`
  * is the client's `WCHAR name[260]` record minus `.txt` and its terminator —
  * `matchingEntries` in `app/renderer/template-save-compatibility.ts` drops
  * anything at or past that, so a longer name would import successfully and
@@ -482,6 +483,8 @@ export type ClientTransforms = Readonly<{
   cartography: boolean;
   nativeDoubleClick: boolean;
   soundDecodeRepair: boolean;
+  keyLabelRepair: boolean;
+  shaderScaleRepair: boolean;
 }>;
 
 export type RuntimeEnhancementFeatureVerdict = Readonly<{
@@ -500,6 +503,8 @@ export type RuntimeEnhancementVerification = Readonly<{
     | "cartography"
     | "native-double-click"
     | "sound-decode-repair"
+    | "key-label-repair"
+    | "shader-scale-repair"
     | null;
   featureVerdicts: Readonly<Record<
     EnhancementCapability,

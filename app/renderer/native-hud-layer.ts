@@ -1,6 +1,9 @@
 /**
  * Owns the shared detached HUD atlas. Countdown changes publish bounded glyph
  * quads; only font, badge, or color changes upload pixels to the native client.
+ * Every native change waits for the client's frame to end (client-frame.ts): updates
+ * arrive only on change, so one refused during a suspended frame would be lost. For the same
+ * reason a change that the busy renderer refuses is sent again on the next animation frame.
  */
 import { NATIVE_HUD_ATLAS_SIZE as SIZE, NATIVE_HUD_HEADER, NATIVE_HUD_MAGIC, NATIVE_HUD_QUADS, NATIVE_HUD_KEYCAP, NATIVE_HUD_SKILLS, NATIVE_HUD_LABELS,
   type NativeHudQuad } from "../shared/native-hud.js";
@@ -8,6 +11,7 @@ import { NATIVE_PUBLISH_BUSY } from "../shared/native-publish.js";
 import { type SkillKeyBinding } from "../shared/skill-key-bindings.js";
 import { paintSkillKeyPlate, skillKeyPlateLayout } from "./skill-key-artwork.js";
 import { ensureGuildWarsFont } from "./appearance.js";
+import { betweenClientFrames, nativeGraphicsCall } from "./client-frame.js";
 
 export type NativeHudItem = Readonly<{
   parent: number; child: number; width: number; height: number;
@@ -25,7 +29,8 @@ const CHANNELS = {cooldowns: {count: 8}, keys: {count: 8}, effects: {count: 64}}
 
 export function createNativeHudLayer(exports: WebAssembly.Exports, document: Document): NativeHudLayer {
   const memory = exports.memory, malloc = exports.malloc, free = exports.free;
-  const upload = exports.gwonmac_hud_atlas, publish = exports.gwonmac_hud_label, reset = exports.gwonmac_hud_reset;
+  const upload = nativeGraphicsCall(exports, "gwonmac_hud_atlas"), publish = nativeGraphicsCall(exports, "gwonmac_hud_label");
+  const reset = nativeGraphicsCall(exports, "gwonmac_hud_reset");
   const available = memory instanceof WebAssembly.Memory && typeof malloc === "function" && typeof free === "function"
     && typeof upload === "function" && typeof publish === "function" && typeof reset === "function";
   let canvas: HTMLCanvasElement | null = null;
@@ -33,8 +38,10 @@ export function createNativeHudLayer(exports: WebAssembly.Exports, document: Doc
   const items = new Map<NativeHudChannel, readonly (NativeHudItem | null)[]>();
   const signatures = new Map<number, string>();
   const sprites = new Map<string, Sprite>();
-  // A busy upload leaves the repainted sprites without their native atlas.
-  let atlasGeneration = 0, atlasPending = false, disposed = false, fontReady = false;
+  // A busy upload leaves the repainted sprites without their native atlas: keep its pixels to send again.
+  let waitingAtlas: Uint8ClampedArray | null = null;
+  let retrying = false;
+  let atlasGeneration = 0, disposed = false, fontReady = false;
   let nextX = 2, nextY = 2, rowHeight = 0;
   const write = (bytes: number, operation: (region: number, view: DataView) => boolean) => {
     if (!available) return false;
@@ -51,13 +58,13 @@ export function createNativeHudLayer(exports: WebAssembly.Exports, document: Doc
     sprites.set(key, {x: nextX, y: nextY, width, height, advance}); nextX += width + 2; rowHeight = Math.max(rowHeight, height);
   };
   const style = (channel: NativeHudChannel, item: NativeHudItem) => `${channel === "effects" ? "effect" : "cooldown"}:${item.color ?? "#eadcc2"}`;
-  const rebuild = () => {
+  const paintAtlas = (): Uint8ClampedArray | null => {
     if (!canvas) {
       canvas = document.createElement("canvas"); canvas.width = SIZE; canvas.height = SIZE;
       ctx = canvas.getContext("2d", {willReadFrequently: true});
     }
     const context = ctx;
-    if (!context) return "failed";
+    if (!context) return null;
     sprites.clear(); nextX = 2; nextY = 2; rowHeight = 0; context.clearRect(0, 0, SIZE, SIZE);
     const styles = new Map<string, {effect: boolean; color: string}>();
     for (const color of ["#eadcc2", "#e5ad52", "#c86c65"]) styles.set(`effect:${color}`, {effect: true, color});
@@ -92,7 +99,9 @@ export function createNativeHudLayer(exports: WebAssembly.Exports, document: Doc
         });
       }
     }
-    const rgba = context.getImageData(0, 0, SIZE, SIZE).data;
+    return context.getImageData(0, 0, SIZE, SIZE).data;
+  };
+  const uploadAtlas = (rgba: Uint8ClampedArray) => {
     let busy = false;
     const uploaded = write(8 + rgba.length, (region, view) => {
       view.setUint32(0, NATIVE_HUD_MAGIC, true); view.setUint32(4, SIZE, true);
@@ -142,17 +151,18 @@ export function createNativeHudLayer(exports: WebAssembly.Exports, document: Doc
       x += entry.advance * scale; return result;
     });
   };
-  const render = () => {
+  const draw = () => {
     if (disposed || !available || !fontReady) return;
     // Allocate only on first use. Retain the bounded atlas through short gaps
     // so each new cooldown does not allocate and upload another texture.
     if (atlasGeneration === 0 && ![...items.values()].some(entries => entries.some(Boolean))) return;
     const missing = [...items].some(([channel, entries]) => entries.some((item) => item &&
       !sprites.has(item.binding ? `key:${JSON.stringify(item.binding)}` : `${style(channel, item)}:0`)));
-    if (atlasGeneration === 0 || missing || atlasPending) {
-      const rebuilt = rebuild();
-      atlasPending = rebuilt === "busy";
-      if (rebuilt === "busy") return;
+    if (atlasGeneration === 0 || missing || waitingAtlas) {
+      const rgba = missing || !waitingAtlas ? paintAtlas() : waitingAtlas;
+      const rebuilt = rgba ? uploadAtlas(rgba) : "failed";
+      waitingAtlas = rebuilt === "busy" ? rgba : null;
+      if (rebuilt === "busy") { retry(); return; }
       if (rebuilt === "failed") { reset(); atlasGeneration = 0; signatures.clear(); return; }
       atlasGeneration++;
       // Repacking moves UVs. Invalidate live labels while keeping their old
@@ -178,12 +188,23 @@ export function createNativeHudLayer(exports: WebAssembly.Exports, document: Doc
       if (write(bytes, (region, view) => {
         [NATIVE_HUD_MAGIC, bytes, index, item?.parent ?? 0, item?.child ?? 0, vertices.length, flags].forEach((value, at) => view.setUint32(at * 4, value, true));
         vertices.forEach((q, at) => [q.x, q.y, q.width, q.height, q.u, q.v, q.right, q.bottom].forEach((v, field) => view.setFloat32(NATIVE_HUD_HEADER + at * 32 + field * 4, v, true)));
-        return typeof publish === "function" && publish(region, bytes) === 1;
+        const result = typeof publish === "function" ? publish(region, bytes) : 0;
+        if (result === NATIVE_PUBLISH_BUSY) retry();
+        return result === 1;
       })) signatures.set(index, signature);
     }
 
   };
-  const resetContext = () => { if (typeof reset === "function") reset(); atlasGeneration = 0; signatures.clear(); render(); };
+  const render = () => betweenClientFrames(draw, draw);
+  /** At most one draw per animation frame, and none once the layer or the client is over. */
+  const retry = () => {
+    if (retrying) return;
+    retrying = true;
+    view?.requestAnimationFrame(() => { retrying = false; render(); });
+  };
+  const resetNative = () => { if (typeof reset === "function") reset(); };
+  const redrawAfterReset = () => { resetNative(); atlasGeneration = 0; signatures.clear(); draw(); };
+  const resetContext = () => betweenClientFrames(redrawAfterReset, redrawAfterReset);
   const view = document.defaultView;
   view?.addEventListener("gw:graphics-context-reset", resetContext);
   const stats = () => ({available, ...Object.fromEntries(["uploads", "updates", "created", "destroyed", "collections", "matched", "published"].map((name) => {
@@ -214,13 +235,13 @@ export function createNativeHudLayer(exports: WebAssembly.Exports, document: Doc
     dispose() {
       if (disposed) return;
       disposed = true;
-      try { if (typeof reset === "function") reset(); }
+      try { betweenClientFrames(reset, resetNative); }
       finally {
         view?.removeEventListener("gw:graphics-context-reset", resetContext);
         if (view?.gwNativeHudStats === stats) delete view.gwNativeHudStats;
         items.clear(); sprites.clear(); signatures.clear();
         if (canvas) { canvas.width = 0; canvas.height = 0; }
-        canvas = null; ctx = null;
+        canvas = null; ctx = null; waitingAtlas = null;
       }
     },
   });

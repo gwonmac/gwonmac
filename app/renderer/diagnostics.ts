@@ -92,6 +92,11 @@
     coalesced: 0,
     glProgramQueryHits: 0,
     glProgramQueryMisses: 0,
+    glStrayErrors: 0,
+    glStrayOutOfMemory: 0,
+    glDepthUnitKept: 0,
+    glTextureStorageRejected: 0,
+    glTextureStorageOutOfMemory: 0,
     memoryCacheBytes: 0,
     memoryCacheChunks: 0,
     pendingChunks: 0,
@@ -412,6 +417,13 @@
     glProgramQuery(hit) {
       if (hit) metrics.glProgramQueryHits++;
       else metrics.glProgramQueryMisses++;
+    },
+    glTexture(outcome) {
+      if (outcome === 'strayError') metrics.glStrayErrors++;
+      else if (outcome === 'strayOutOfMemory') metrics.glStrayOutOfMemory++;
+      else if (outcome === 'depthUnitKept') metrics.glDepthUnitKept++;
+      else if (outcome === 'storageRejected') metrics.glTextureStorageRejected++;
+      else metrics.glTextureStorageOutOfMemory++;
     },
     scheduler(event) {
       if (event === 'eviction') metrics.cacheEvictions++;

@@ -7,7 +7,7 @@ import {
   type ToolboxObservation,
 } from "../../../shared/builds/live-party";
 import type { ToolsHost } from "./host";
-import type { ToolsAppHandle } from "../../../shared/tools-bundle-contracts";
+import type { ToolsAppHandle, ToolsAppMountOptions } from "../../../shared/tools-bundle-contracts";
 import { devTrace } from "./dev-trace";
 import "./styles.css";
 
@@ -18,6 +18,7 @@ export function mountToolsApp(
     hub?: HubPresenter<HTMLElement>;
     mode: "standalone" | "embedded";
     initiallyVisible?: boolean;
+    placement?: ToolsAppMountOptions["placement"];
     onVisibilityChange?: (visible: boolean) => void;
     development?: boolean;
   },
@@ -43,6 +44,7 @@ export function mountToolsApp(
           host: options.host,
           ...(options.hub ? { hub: options.hub } : {}),
           mode: options.mode,
+          placement: options.placement,
           visible: visible.value,
           active: active.value,
           onClose: () => setVisible(false),

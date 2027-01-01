@@ -28,6 +28,10 @@ const namespaces = await Promise.all([
   import("../../app/renderer/client-exit.js"),
   import("../../app/renderer/graphics.js"),
   import("../../app/renderer/gl-program-cache.js"),
+  import("../../app/renderer/gl-texture-guard.js"),
+  import("../../app/renderer/audio-resume.js"),
+  import("../../app/renderer/gl-shader-guard.js"),
+  import("../../app/renderer/gl-line-guard.js"),
   import("../../app/renderer/filesystem.js"),
   import("../../app/renderer/input.js"),
   import("../../app/renderer/template-save-compatibility.js"),
@@ -49,10 +53,14 @@ test("merging the host modules loses no installer", () => {
 
   const host = Object.assign({}, ...namespaces) as Record<string, unknown>;
   assert.deepEqual(Object.keys(host).sort(), [
+    "installAudioResume",
     "installClientExit",
     "installGameFilesystem",
     "installGameInput",
+    "installGlLineGuard",
     "installGlProgramCache",
+    "installGlShaderGuard",
+    "installGlTextureGuard",
     "installGraphics",
     "installTemplateFilesystemTrace",
     "installTemplateSaveCompatibility",

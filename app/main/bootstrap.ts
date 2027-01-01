@@ -6,7 +6,7 @@
  * in reverse registration order (see `lifecycle.ts`), so moving a registration
  * changes shutdown as well as startup.
  */
-import { app, Menu, systemPreferences } from "electron";
+import { app, dialog, Menu, systemPreferences } from "electron";
 import { EXTERNAL_URLS } from "../shared/contracts.js";
 import { RELEASE_REPO } from "../shared/project-identity.js";
 import { INITIAL_PROGRESS } from "../shared/progress.js";
@@ -21,13 +21,14 @@ import {
   VolatileNativeKeychain,
   type NativeKeychain,
 } from "./core/native-keychain.js";
+import { onSetAsideReport } from "./core/json-document.js";
 import { matchesExpectedProfile } from "./core/paths.js";
 import { TexturePackManager } from "./core/texture-pack-manager.js";
 import { logEvent, stopDiagnostics } from "./diagnostics.js";
 import { INJECT_STARTUP_FAILURE } from "./fatal-exit.js";
 import { recordMainInput } from "./input-trace.js";
 import { createLauncherService } from "./launcher-service.js";
-import { onAppQuit } from "./lifecycle.js";
+import { onAppQuit, onQuitCheck } from "./lifecycle.js";
 import { MultipleAccountsController } from "./multiple-accounts-controller.js";
 import {
   installMacosCommandKeyUps,
@@ -41,6 +42,7 @@ import {
   clearBrowserCookies,
   openStartupState,
 } from "./startup-state.js";
+import { saveGameFilesOrAsk } from "./unsaved-game-files.js";
 import { createUpdaterService } from "./updater-service.js";
 import {
   flushWindowState,
@@ -75,6 +77,7 @@ export async function startApp(shell: AppShell, hostVersion: string): Promise<vo
       `${RELEASE_REPO} · App icon artwork © ArenaNet LLC · QT Friz Quad © 1992 QualiType (SIL OFL 1.1) · Not affiliated with ArenaNet or NCSOFT.`,
     website: EXTERNAL_URLS.github,
   });
+  onSetAsideReport(showSetAsideNotice);
   const nativeHost = startNativeHost();
   const startup = await openStartupState();
   if (!startup) return;
@@ -206,6 +209,12 @@ export async function startApp(shell: AppShell, hostVersion: string): Promise<vo
     refreshFeatureGates: shell.refreshFeatureGates,
   });
 
+  onQuitCheck(async () => {
+    for (const win of windowRegistry.gameWindows()) {
+      if (!(await saveGameFilesOrAsk(win, "quit")).leave) return false;
+    }
+    return true;
+  });
   onAppQuit(async () => {
     const gameWindows = windowRegistry.gameWindows();
     await Promise.all(gameWindows.map(async (win) => {
@@ -269,6 +278,17 @@ export async function startApp(shell: AppShell, hostVersion: string): Promise<vo
     logEvent({ k: "childProcess.gone",
       exitCode: details.exitCode,
     });
+  });
+}
+
+/** Nobody waits for it: the game that read the document goes on with an empty one. */
+function showSetAsideNotice(name: string): void {
+  void dialog.showMessageBox({
+    type: "warning",
+    buttons: ["OK"],
+    message: `Your ${name} could not be read`,
+    detail:
+      "Guild Wars Reforged started a new file. The old file is kept in the same folder, with “corrupt” in its name.",
   });
 }
 

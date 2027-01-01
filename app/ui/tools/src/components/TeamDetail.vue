@@ -247,12 +247,11 @@ const chooseBehaviour = async (index: number, event: Event) => {
   )) select.value = String(props.team.slots[index]?.behaviour ?? "");
 };
 
+/** A failed save keeps the text, here and for the next start. */
 const saveNotes = async () => {
-  if (!await props.controller.updateTeam(
-    props.team.id,
-    (team) => ({ ...team, notes: notes.value }),
-    "Team notes saved",
-  )) notes.value = props.team.notes;
+  const { id } = props.team;
+  const text = notes.value;
+  if (await props.controller.updateTeam(id, (team) => ({ ...team, notes: text }), "Team notes saved")) props.controller.drafts.forget(id);
 };
 
 const dismissTransientPanel = (event: KeyboardEvent) => {
@@ -605,6 +604,7 @@ defineExpose({
           class="ui-textarea"
           rows="3"
           placeholder="Consumables, route notes, substitutions…"
+          @input="controller.drafts.keep({ id: team.id, notes: ($event.target as HTMLTextAreaElement).value })"
           @change="saveNotes"
         />
       </section>

@@ -1,7 +1,9 @@
 import { flushPromises } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
 import { unavailableParty } from "../../../shared/builds/live-party";
+import type { FloatingWindowPlacement, FloatingWindowPlacementStore } from "../../../shared/ui/window-placement";
 import { createDemoHost } from "./demo-host";
+import { mountToolsApp } from "./mount";
 import { workbench } from "./ToolsApp.test-fixture";
 
 describe("ToolsApp shell and library", () => {
@@ -21,6 +23,26 @@ describe("ToolsApp shell and library", () => {
         .map((option) => option.text()),
     ).toEqual(["Fight", "Guard", "Avoid"]);
     wrapper.unmount();
+  });
+
+  // Wrong behavior: only Trade kept its window after a reload (#304); the Build Library went back to its default place.
+  it("opens where the player left it and saves the next move", async () => {
+    const saved: FloatingWindowPlacement[] = [];
+    const placement: FloatingWindowPlacementStore = {
+      subscribe(listener) { listener({ left: 1, top: 1, width: 0.5, height: 0.5 }); return () => {}; },
+      save(next) { saved.push(next); },
+    };
+    const target = document.createElement("div");
+    document.body.append(target);
+    const app = mountToolsApp(target, { host: createDemoHost(), mode: "embedded", placement });
+    app.show();
+    await flushPromises();
+    const panel = target.querySelector<HTMLElement>(".tools-window")!;
+    expect([panel.style.left, panel.style.width]).toEqual([`${window.innerWidth / 2}px`, `${window.innerWidth / 2}px`]);
+    panel.querySelector(".ui-resize-grip")!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    app.dispose();
+    target.remove();
+    expect(saved).toHaveLength(1);
   });
 
   it("switches to builds and searches by skill name", async () => {
@@ -244,6 +266,35 @@ describe("ToolsApp shell and library", () => {
     await flushPromises();
     expect(wrapper.text()).toContain("Template written:");
     expect(wrapper.text()).toContain("Load Template");
+    wrapper.unmount();
+  });
+
+  it("asks before it replaces a different build of the same name in Guild Wars", async () => {
+    const answers: (string | undefined)[] = [];
+    const wrapper = await workbench({
+      ...createDemoHost(),
+      publishBuild: async (_build, whenTaken) => {
+        answers.push(whenTaken);
+        return whenTaken === undefined
+          ? { nameTaken: "Shockaxe" }
+          : { fileName: "Shockaxe 2.txt", location: "Templates/Skills" };
+      },
+    });
+    const press = async (label: string) => {
+      await wrapper.findAll(".authoring-actions .ui-button")
+        .find((button) => button.text().includes(label))!
+        .trigger("click");
+      await flushPromises();
+    };
+    await wrapper.get("#builds-library-tab").trigger("click");
+    await wrapper.findAll(".library-row")[0]!.trigger("click");
+    await press("Export build");
+    await press("Save to Guild Wars");
+    expect(wrapper.text()).toContain("already has a different build named “Shockaxe”");
+    expect(wrapper.text()).not.toContain("Template written:");
+    await press("Keep both");
+    expect(answers).toEqual([undefined, "keepBoth"]);
+    expect(wrapper.text()).toContain("Template written: Shockaxe 2.txt");
     wrapper.unmount();
   });
 

@@ -1,4 +1,5 @@
 /** The offline Trade feed for the workbench, previews and tests. No player loads it. */
+import { changeTradeSaved } from "../../../shared/trade-chat";
 import type {
   TradeEvent,
   TradeMessage,
@@ -112,8 +113,8 @@ export function createDemoTradeHost(
     },
     async openSource() {},
     async getSaved() { return saved; },
-    async setSaved(value) {
-      saved = value;
+    async updateSaved(change) {
+      saved = changeTradeSaved(saved, change);
       return saved;
     },
     async getTraderQuotes() {

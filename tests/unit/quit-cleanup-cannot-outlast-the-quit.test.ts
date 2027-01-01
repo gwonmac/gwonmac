@@ -28,7 +28,7 @@ register(
     `export function resolve(specifier, context, next) {
        if (specifier === "electron") {
          return {
-           url: "data:text/javascript,export const app = { on(){}, exit(){}, quit(){}, enableSandbox(){} };",
+           url: "data:text/javascript,export const app = { on(name, run){ (globalThis.__quitHandlers ??= {})[name] = run; }, exit(){ globalThis.__quitExits = (globalThis.__quitExits ?? 0) + 1; }, quit(){}, enableSandbox(){} };",
            format: "module",
            shortCircuit: true,
          };
@@ -48,8 +48,31 @@ register(
   )}`,
 );
 
-const { onAppQuit, runQuitCleanup, QUIT_CLEANUP_DEADLINE_MS, isQuitting } =
+const { onAppQuit, onQuitCheck, runQuitCleanup, wireLifecycle, QUIT_CLEANUP_DEADLINE_MS, isQuitting } =
   await import("../../app/main/lifecycle.ts");
+
+test("a player who stays because the game files were not saved keeps the app running", async () => {
+  wireLifecycle();
+  const state = globalThis as {
+    __quitHandlers?: Record<string, (event: { preventDefault(): void }) => void>;
+    __quitExits?: number;
+  };
+  let cleaned = false;
+  const remove = onAppQuit(() => { cleaned = true; });
+  let asked = 0;
+  onQuitCheck(async () => { asked += 1; return false; });
+  let prevented = 0;
+  const quit = () => state.__quitHandlers!["before-quit"]!({ preventDefault: () => { prevented += 1; } });
+  quit();
+  quit();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual([asked, prevented], [1, 2], "a second Cmd+Q does not ask twice");
+  assert.equal(cleaned, false);
+  assert.equal(isQuitting(), false);
+  assert.equal(state.__quitExits, undefined);
+  remove();
+  recorded.length = 0;
+});
 
 test("neither a stuck cleanup task nor a stuck final flush can hold the quit", async () => {
   const ran: string[] = [];

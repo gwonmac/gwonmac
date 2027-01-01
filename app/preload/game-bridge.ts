@@ -253,7 +253,7 @@ export function exposeGameBridge(extend?: (api: GameBridge) => void) {
       readyToPresent: () => invoke("gameReadyToPresent"),
     },
     profileTemplates: {
-      loadTemplates: () => invoke("profileTemplatesLoad"),
+      loadTemplates: (folder) => invoke("profileTemplatesLoad", folder),
       saveTemplates: (entries) => invoke("profileTemplatesSave", entries),
     },
   };

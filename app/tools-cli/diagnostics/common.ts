@@ -54,6 +54,8 @@ const execFileAsync = promisify(execFile);
 
 interface ManifestFields {
   applicationVersion: string;
+  /** Absent in exports from before 1.0.0-beta.3. */
+  distributionChannel?: string | null;
   sessionId: string;
   captureLevel: 0 | 1 | 2;
   exportedAt: string;
@@ -174,7 +176,9 @@ function isEnhancementVerification(value: unknown): boolean {
       || failureStage === "enhancement"
       || failureStage === "cartography"
       || failureStage === "native-double-click"
-      || failureStage === "sound-decode-repair")
+      || failureStage === "sound-decode-repair"
+      || failureStage === "key-label-repair"
+      || failureStage === "shader-scale-repair")
   ) return false;
   if (value.featureVerdicts === null) return true;
   const featureVerdicts = value.featureVerdicts;

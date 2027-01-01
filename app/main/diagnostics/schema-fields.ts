@@ -29,6 +29,7 @@ import {
   type DiagnosticScalar,
   type DiagnosticSubsystem,
 } from "../../shared/diagnostics.js";
+import { WASM_ABORT_STACK_FRAMES } from "../../shared/wasm-abort.js";
 import { AppError, isErrorCode, type ErrorCode } from "../../shared/errors.js";
 import {
   formatReleaseVersion,
@@ -122,6 +123,16 @@ export const isRendererFingerprint: FieldGuard<RendererFingerprint> = (
   value,
 ): value is RendererFingerprint =>
   typeof value === "string" && RENDERER_FINGERPRINT.test(value);
+
+/** `function:offset` pairs separated by spaces: numbers only, so no text can travel in it. */
+const WASM_STACK = new RegExp(`^(?:\\d{1,6}:\\d{1,9}(?: \\d{1,6}:\\d{1,9}){0,${WASM_ABORT_STACK_FRAMES - 1}})?$`, "u");
+export type WasmStack = string & { readonly __wasmStack: unique symbol };
+export const isWasmStack: FieldGuard<WasmStack> = (value): value is WasmStack =>
+  typeof value === "string" && WASM_STACK.test(value);
+export function asWasmStack(value: string): WasmStack {
+  if (!isWasmStack(value)) throw new AppError("validation", "expected WASM frame numbers");
+  return value;
+}
 
 /** The shipped SemVer surface, constrained before it reaches a log. */
 export type AppVersion = string & { readonly __appVersion: unique symbol };
@@ -244,7 +255,6 @@ export const proxyEndReason = nullable(
   literal(["bodyTooLarge", "redirectEscape"] as const),
 );
 export const updateStatus = literal([
-  "rejectedCandidateSkipped",
   "candidate",
   "ready",
   "cachedFallback",

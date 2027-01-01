@@ -9,10 +9,11 @@ import { describe, it } from "node:test";
 import {
   classifyWasmAbortReason,
   wasmAbortFingerprint,
+  wasmAbortStack,
 } from "../../app/renderer/wasm-abort-reason.ts";
 import { WASM_ABORT_REASON_KINDS, type RendererMilestone } from "../../app/shared/diagnostics.ts";
 import { diagnosticEventRecord, diagnosticEventSpec } from "../../app/main/diagnostics/schema.ts";
-import { asRendererFingerprint } from "../../app/main/diagnostics/schema-fields.ts";
+import { asRendererFingerprint, asWasmStack, isWasmStack } from "../../app/main/diagnostics/schema-fields.ts";
 import { parseRendererMilestoneArgs } from "../../app/main/ipc-values.ts";
 
 describe("wasm abort reasons collapse into the closed vocabulary", () => {
@@ -79,6 +80,24 @@ describe("wasm abort fingerprints", () => {
   });
 });
 
+describe("the client functions of an abort", () => {
+  const frame = (index: number) => `    at wasm://wasm/0abc:wasm-function[${index}]:0x10`;
+
+  it("names an assertion from the abort call and a trap from its own stack, in numbers main accepts", () => {
+    const abortCall = ["Error: client abort", "    at abort (Gw.jspi.js:1:2)", frame(1560), frame(17884)].join("\n");
+    assert.equal(wasmAbortStack("ASSERTION FAILED: index < m_count", abortCall), "1560:16 17884:16");
+
+    const trap = new Error("unreachable");
+    trap.stack = ["RuntimeError: unreachable", frame(7)].join("\n");
+    assert.equal(wasmAbortStack(trap, abortCall), "7:16");
+
+    const deep = Array.from({ length: 60 }, (_, index) => frame(index)).join("\n");
+    assert.ok(isWasmStack(wasmAbortStack("", deep)));
+    assert.ok(isWasmStack(wasmAbortStack("", "")));
+    assert.equal(isWasmStack("1560:16 player name"), false);
+  });
+});
+
 describe("the recorded abort event", () => {
   it("is an error-level renderer event carrying kind, fingerprint, and heap", () => {
     assert.deepEqual(
@@ -88,6 +107,7 @@ describe("the recorded abort event", () => {
         reasonKind: "indirectCall",
         fingerprint: asRendererFingerprint(wasmAbortFingerprint("x")),
         heapBytes: 2_147_483_648,
+        stack: asWasmStack("1560:20 17884:7"),
       }),
       {
         subsystem: "renderer",
@@ -98,6 +118,7 @@ describe("the recorded abort event", () => {
           reasonKind: "indirectCall",
           fingerprint: wasmAbortFingerprint("x"),
           heapBytes: 2_147_483_648,
+          stack: asWasmStack("1560:20 17884:7"),
         },
       },
     );

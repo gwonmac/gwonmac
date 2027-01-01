@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, open, readFile, readdir, rm, stat, writeFile, type FileHandle } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -76,6 +76,34 @@ test("imports, deduplicates, selects, reloads, and removes a managed pack", asyn
   assert.ok(await manager.runtimeAsset(imported.packId, "textures.rgba"), "open-window lease survives removal");
   await manager.releaseGeneration(imported.packId);
   assert.equal(await manager.runtimeAsset(imported.packId, "textures.rgba"), null);
+});
+
+test("an imported pack reaches the disk before it gets its final name", async (context) => {
+  const root = await mkdtemp(path.join(tmpdir(), "gwonmac-tpf-durable-"));
+  context.after(() => rm(root, { recursive: true, force: true }));
+  const source = path.join(root, "Durable.tpf");
+  await writeFile(source, tinyTpf());
+  const packs = path.join(root, "packs");
+  const manager = new TexturePackManager({
+    root, selection: path.join(root, "selection.json"), packs, staging: path.join(root, "staging"),
+  }, () => undefined);
+  await manager.initialise();
+
+  const probe = await open(source);
+  const proto = Object.getPrototypeOf(probe) as { sync(this: FileHandle): Promise<void> };
+  await probe.close();
+  const original = proto.sync;
+  const beforeRename = new Set<number>();
+  context.mock.method(proto, "sync", async function (this: FileHandle) {
+    if ((await readdir(packs)).length === 0) beforeRename.add((await this.stat()).ino);
+    return original.call(this);
+  });
+  const imported = await manager.importFile(source);
+  assert.equal(imported.status, "imported");
+  if (imported.status !== "imported") return;
+  for (const file of ["source.tpf", "metadata.json", "compiled/1/manifest.json", "compiled/1/textures.rgba", "compiled/1", "."]) {
+    assert.ok(beforeRename.has((await stat(path.join(packs, imported.packId, file))).ino), file);
+  }
 });
 
 test("discovers an atomically published pack directory and rebuilds its derived runtime", async () => {

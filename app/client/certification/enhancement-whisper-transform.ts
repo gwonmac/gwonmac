@@ -106,6 +106,12 @@ export function partyInviteEnqueue(pending: number, pointer: number, enabled: nu
     i32Const(COMMAND), globalSet(pending), i32Const(1), op(0x0b));
 }
 
+/** Tells the sender that a queued line was not sent, when the game could not take it. */
+export function whisperRefused(pending: number, pointer: number, enabled: number): Uint8Array {
+  return concat(globalGet(pending), i32Const(COMMAND), op(0x46), globalGet(enabled), op(0x71, 0x04, 0x40),
+    globalGet(pointer), i32Const(3), i32Store(M.status), op(0x0b));
+}
+
 export function whisperDrain(pending: number, pointer: number, enabled: number, sender: number, gate: WhisperGate): Uint8Array {
   return concat(globalGet(pending), i32Const(COMMAND), op(0x46, 0x04, 0x40),
     i32Const(0), globalSet(pending), globalGet(enabled), op(0x04, 0x40),

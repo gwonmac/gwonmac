@@ -4,6 +4,7 @@
  */
 import { refusedOrRethrow } from "./stage-refusal.js";
 import { verifyLayout } from "./semantic-proof.js";
+import { functionsWithIdentity, orderedCallees, staticOperands } from "./relocation-identity.js";
 import { CLIENT_TICK_ROLE } from "./enhancement-client-hook-role.js";
 import { tickEvidence } from "./enhancement-tick-evidence.js";
 import {
@@ -113,6 +114,68 @@ const CURSOR_HANDLE_READER_SHA256 =
 const CURSOR_TEXTURE_WRITER_SHA256 =
   "f1d4d25243aeb652707797683ed6118569f606e9e3a69040eaa3789f737dcc7a";
 
+/**
+ * The relocation identities of the three functions that own the cursor's place:
+ * the one that shows an element's cursor, the one that clears the hovered
+ * element when the mouse leaves the window, and the one that releases every held
+ * button when the input mode changes. Each identity was read from the reviewed
+ * clients of August to November 2026, which all hold one function of each.
+ */
+const SHOW_ELEMENT_CURSOR_IDENTITY =
+  "c6b61b481b7ca334ccba03322cfe7bd977fb8458db303530e69869e4e620d0e0";
+const MOUSE_LEFT_IDENTITY =
+  "c22631748af37e96b6ab41d6e2a216db5a595c88b6d9209c57ce28c7eb76df44";
+const INPUT_MODE_IDENTITY =
+  "ce24fb1ecb29210ab4ea0eae080a605feaa823e122b2db05228ffc5eb9261f05";
+
+type CursorPlacement = Pick<EnhancementCursorLayout,
+  "cursorOwner" | "cursorHovered" | "cursorButtons" | "cursorDefaultArt"
+  | "cursorElementSlot" | "cursorArtPending">;
+
+/** What a client without the placement proof gets: the kernel then shows the active cursor. */
+const NO_CURSOR_PLACEMENT: CursorPlacement = Object.freeze({
+  cursorOwner: 0, cursorHovered: 0, cursorButtons: 0, cursorDefaultArt: 0,
+  cursorElementSlot: 0, cursorArtPending: 0,
+});
+
+/**
+ * Who owns the active cursor, and which element is under the mouse. The mouse-left
+ * function passes `hovered + 68` to the function that stores its argument as the
+ * owner; the exact identities fix both facts and the operand ordinals. `+16` is
+ * the mark the certified state reader tests before it uploads the active art.
+ */
+function deriveCursorPlacement(
+  module: ReturnType<EnhancementProofContext["moduleView"]>,
+  cursorActiveArt: number,
+): CursorPlacement {
+  const sole = (identity: string) => {
+    const found = functionsWithIdentity(module, identity);
+    return found.length === 1 ? found[0]! : null;
+  };
+  const show = sole(SHOW_ELEMENT_CURSOR_IDENTITY);
+  const mouseLeft = sole(MOUSE_LEFT_IDENTITY);
+  const inputMode = sole(INPUT_MODE_IDENTITY);
+  if (show === null || mouseLeft === null || inputMode === null) return NO_CURSOR_PLACEMENT;
+  const [activeArt, , defaultArt, , owner] = staticOperands(module, show);
+  const [mode, hovered] = staticOperands(module, mouseLeft);
+  const [sameMode, buttons] = staticOperands(module, inputMode);
+  if (
+    activeArt !== cursorActiveArt
+    || owner !== cursorActiveArt - 8
+    || defaultArt === undefined || hovered === undefined || buttons === undefined
+    || mode !== sameMode
+    || !orderedCallees(module, mouseLeft).includes(show)
+  ) return NO_CURSOR_PLACEMENT;
+  return {
+    cursorOwner: owner,
+    cursorHovered: hovered,
+    cursorButtons: buttons,
+    cursorDefaultArt: defaultArt,
+    cursorElementSlot: 68,
+    cursorArtPending: 16,
+  };
+}
+
 function deriveCursorLayout(
   context: EnhancementProofContext,
   producerFunctions: readonly [number, number],
@@ -190,6 +253,7 @@ function deriveCursorLayout(
     cursorTextureType: 12,
     cursorTextureWidth: 20,
     cursorTextureHeight: 24,
+    ...deriveCursorPlacement(module, cursorActiveArt),
   };
   return verifyLayout(layout, {
     cursorActiveArt: { sourceRole: "cursor-state-reader", expression: "i32.load static", occurrences: [36] },
@@ -204,6 +268,12 @@ function deriveCursorLayout(
     cursorTextureType: { sourceRole: "cursor-texture-writer", expression: "texture type store +12", occurrences: [12] },
     cursorTextureWidth: { sourceRole: "cursor-texture-descriptor", expression: "certified descriptor width +20", occurrences: [20] },
     cursorTextureHeight: { sourceRole: "cursor-texture-descriptor", expression: "certified descriptor height +24", occurrences: [24] },
+    cursorOwner: { sourceRole: "cursor-show-element", expression: "i32.store static", occurrences: [184] },
+    cursorHovered: { sourceRole: "cursor-mouse-left", expression: "i32.load static", occurrences: [37, 175] },
+    cursorButtons: { sourceRole: "cursor-input-mode", expression: "i32.load static", occurrences: [30, 66] },
+    cursorDefaultArt: { sourceRole: "cursor-show-element", expression: "i32.const static", occurrences: [41, 97] },
+    cursorElementSlot: { sourceRole: "cursor-mouse-left", expression: "element +68 passed to cursor-show-element", occurrences: [192] },
+    cursorArtPending: { sourceRole: "cursor-state-reader", expression: "art upload mark load/store +16", occurrences: [36] },
   }).layout;
 }
 

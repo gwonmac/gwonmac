@@ -40,6 +40,12 @@ import {
   deriveSoundDecodeRepairStage,
 } from "../client/certification/sound-decode-repair.js";
 import {
+  deriveKeyLabelRepairStage,
+} from "../client/certification/key-label-repair.js";
+import {
+  deriveShaderScaleRepairStage,
+} from "../client/certification/shader-scale-repair.js";
+import {
   ENHANCEMENT_CAPABILITY_FIELDS,
   ENHANCEMENT_CAPABILITY_PRESETS,
   enhancementCapabilityProfile,
@@ -225,8 +231,8 @@ export function cartographyReport(
 
 /**
  * The production chain for each release profile, exactly as a launch serves
- * it: template, Enhancement, Friends, Cartography (Tools only), double-click
- * and the sound decode repair, then a corrupted final derivative that the cache must reproduce.
+ * it: template, Enhancement, Friends, Cartography (Tools only), double-click,
+ * and the sound decode, key label and shader scale repairs, then a corrupted final derivative that the cache must reproduce.
  */
 async function shippedChainReport(
   wasmPath: string,
@@ -267,6 +273,16 @@ async function shippedChainReport(
         verifyLocally: async ({ wasmPath: input, inputSha256 }) =>
           deriveSoundDecodeRepairStage(await fromFile(input, inputSha256))?.build ?? null,
       },
+      keyLabelRepair: {
+        cacheRoot: join(cacheRoot, "key-label-repair"),
+        verifyLocally: async ({ wasmPath: input, inputSha256 }) =>
+          deriveKeyLabelRepairStage(await fromFile(input, inputSha256))?.build ?? null,
+      },
+      shaderScaleRepair: {
+        cacheRoot: join(cacheRoot, "shader-scale-repair"),
+        verifyLocally: async ({ wasmPath: input, inputSha256 }) =>
+          deriveShaderScaleRepairStage(await fromFile(input, inputSha256))?.build ?? null,
+      },
     }, async ({ wasmPath: input, inputSha256 }) =>
       deriveNativeDoubleClickBuild(await fromFile(input, inputSha256)));
     try {
@@ -279,6 +295,8 @@ async function shippedChainReport(
           || prepared.cartography.status !== (launch === "tools" ? "active" : "disabled")
           || !prepared.nativeDoubleClick
           || !prepared.soundDecodeRepair
+          || !prepared.keyLabelRepair
+          || !prepared.shaderScaleRepair
           || sha256(await readFile(prepared.wasmPath)) !== prepared.wasmSha256
         ) throw new Error(`the ${launch} launch did not serve its complete chain`);
         return prepared;

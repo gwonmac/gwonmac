@@ -26,6 +26,7 @@ import {
   teamMemberLabel,
 } from "./model";
 import type { HubPresenter } from '../../../shared/hub';
+import type { FloatingWindowPlacementStore } from "../../../shared/ui/window-placement";
 import { createHubLibrary } from '../../../features/build-library/ui/hub-library';
 import { useLibrary } from "./use-library";
 import BuildDetail from "./components/BuildDetail.vue";
@@ -43,6 +44,8 @@ const props = defineProps<{
   host: ToolsHost;
   hub?: HubPresenter<HTMLElement>;
   mode: "standalone" | "embedded";
+  /** Where the embedded window keeps its place and size. */
+  placement?: FloatingWindowPlacementStore | undefined;
   visible: boolean;
   active: boolean;
 }>();
@@ -69,6 +72,7 @@ const { panel, resizeGrip, panelStyle, startDrag } = useFloatingWindow({
   initialPosition: { left: 28, top: 42 },
   minWidth: 320,
   minHeight: 360,
+  placement: props.placement,
 });
 const composer = ref<"build" | "team" | "import-team" | null>(null);
 const templateFilesOpen = ref(false);

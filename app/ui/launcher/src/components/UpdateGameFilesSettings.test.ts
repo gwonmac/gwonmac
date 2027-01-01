@@ -157,7 +157,7 @@ describe("non-blocking game file banners", () => {
       notice: "rejected-candidate-fallback",
     })).toEqual({
       title: "Playing the previous Guild Wars version",
-      detail: "The newest one did not start correctly on this Mac.",
+      detail: "The newest one did not start correctly on this Mac. The launcher tries it again at its next start.",
       retry: true,
     });
   });

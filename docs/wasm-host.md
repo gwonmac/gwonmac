@@ -108,6 +108,16 @@ The initialization performs these steps:
 Startup stops if restore or initial persistence fails. The app must not continue
 with temporary memory while telling the player that files are persistent.
 
+An IDBFS save deletes every stored file that the folder in memory lacks. Until
+step 2 succeeds, `filesystem.ts` therefore answers each save without running it,
+and holds back IDBFS's own automatic saves. Closing a window that still loads,
+or whose restore failed, must not touch the stored files.
+
+During play the client saves by itself and IDBFS drops the error. `filesystem.ts`
+hears it, shows one line in the game window, tries again every 30 seconds, and
+says when saving works again. A failed save to the account template library uses
+the same line.
+
 The host normalizes Windows path separators at the Emscripten file-operation
 boundary. Paths must remain relative and must not contain traversal.
 
@@ -132,7 +142,7 @@ verified official module
   -> certified file-compatibility transform
   -> optional certified Core and Tools transform
   -> certified late stages: friend observer, Cartography, native double-click,
-     sound decode repair
+     sound decode repair, key label repair, shader scale repair
   -> selected module for this session
 ```
 
@@ -158,10 +168,10 @@ flags, path handling, or an unrelated call makes the proof refuse.
 Each official client generation is proved once, in one verifier pass. One
 isolated utility process reads the official WASM once, checks its hash, and
 walks the whole derived chain for every release launch profile (Core and
-Tools): template, Enhancement, friends, Cartography, native double-click and
-the sound decode repair, each stage on the previous stage's output. It reports
-the launch that is starting first, so Play waits only for that chain. The
-process writes nothing. Known hashes take the same structural path as unknown hashes.
+Tools): template, Enhancement, friends, Cartography, native double-click, the
+sound decode repair, the key label repair and the shader scale repair, each
+stage on the previous stage's output. It reports the launch that is starting
+first, so Play waits only for that chain. The process writes nothing. Known hashes take the same structural path as unknown hashes.
 
 Play waits at most 120 s for the requested report. When that runs out, this
 launch serves the official module with `check-failed`, but the pass is not
@@ -235,8 +245,135 @@ client runs with its leak but otherwise unchanged. The stage reports no player
 feature; diagnostics carry `transforms.soundDecodeRepair` and the
 `wasm.soundDecodeRepair` gauge.
 
-The streaming-sound task leaks the same way at a much lower rate and is not
-repaired yet.
+The streaming task (music and ambience) keeps its decoder at `this + 72` and
+leaks the same block when it ends and each time a looping sound starts again.
+The same stage repairs it: the factory zeroes the index of a new task, both
+opens first free and zero the old index, and the destructor frees the last one.
+The proof adds the task's vtable, its size, and that these two functions and
+the decode constructor are the only callers of the open. Run on the official
+client's own code, 200 loops leak 200 blocks of 64 KiB; the repaired code keeps
+one.
+
+The stage also carries the playback repair (`playback` in its build record). It
+is proved on its own: a client that changed only these functions still gets the
+seek index repair, with `playback: null`. It corrects three mistakes:
+
+- **Sounds that stay silent.** Before a cached sound decodes, the client asks
+  whether it may. The answer is no while too many short sounds decode (10 at
+  the default sound quality), and while the sound's volume category is at 0.
+  The client then marks the cached sound as failed, and it stays silent until
+  the cache drops it or the client restarts. In the web build decode tasks
+  share the main thread, so a busy moment reaches the limit easily. The
+  repaired load asks before it opens the file and waits for a later tick.
+- **Muted sounds.** The gate no longer refuses a volume of 0, or such a sound
+  would wait for good.
+- **Music that stops.** The streaming position adds OpenAL's offset in samples
+  to an offset in bytes. The feeder believes that stereo music plays four times
+  slower than it does, and its reserve of four seconds falls to about one
+  second a few seconds into a track. A longer stall of the main thread empties
+  the queue, and the client takes that for the end of the track. The repaired
+  position counts bytes.
+
+Run on the official client's own code with simulated audio, 20 of 30 new sounds
+started together stay silent, and a stall of 1.1 seconds four seconds into a
+track ends the music. With the repair no sound stays silent, and music survives
+a stall of 2.5 seconds.
+
+`app/renderer/audio-resume.ts` handles a separate case: the client's audio
+library resumes a suspended audio context only for its first start. The host
+resumes any stopped context on the next click or key press.
+
+## Texture guard
+
+`app/renderer/gl-texture-guard.ts` wraps five GL imports and corrects two
+mistakes in the client's texture code:
+
+- The client creates a texture, reads `glGetError`, and on any error deletes
+  the texture for good. GL errors stay until they are read, so an older error
+  from another call also deletes a healthy texture. WebGL samples the missing
+  texture as opaque black. The guard reads old errors away before the storage
+  call. An error of the storage call itself still reaches the client.
+- A draw that switches the scene depth (soft particles) leaves texture unit 8
+  active. The next texture the client creates or updates is bound there. Unit 8
+  is read through a shadow sampler, so WebGL rejects every draw until the next
+  switch, and each rejected draw leaves an error for the first mistake. The
+  guard puts such a texture on unit 9, which the client does not use.
+
+It runs in the standard diagnostic profile. `docs/diagnostics.md` explains its
+counters.
+
+## Shader guard
+
+`app/renderer/gl-shader-guard.ts` corrects the shader text that the client
+hands to WebGL. Four mistakes:
+
+- Direct3D 9 limits the two vertex colours to 0..1 before a pixel shader reads
+  them. The client relies on that, because its maps hold lights that remove
+  light. Without the limit, surfaces near such lights turn too dark or black.
+  The guard adds the limit at the end of each vertex shader.
+- Six material shaders use a texture coordinate register as a temporary. The
+  client does not declare it, so the shader does not compile and the object is
+  drawn in magenta. The guard declares it.
+- A shader must say whether a stage holds a flat picture or a cube map of the
+  surroundings. Older Direct3D 9 shaders do not, so the client looks at the
+  texture coordinate with the stage's own number. A shader can read a stage
+  with another coordinate, and the client's own shiny ground passes no answer
+  at all. The stage then shows a texture that an earlier draw left there, or
+  black: the dervish, ritualist and paragon armour with a reflection turns
+  pale, ice ground shows strips of other tiles, and some objects turn black.
+  When the client links a program, the guard reads the vertex shader: a
+  coordinate with three parts is a direction into a cube map. If a stage is
+  wrong, the program gets a corrected copy of the fragment shader. The client's
+  own shader stays, because other programs share it.
+- With high terrain quality, the shiny ground uses three instructions that the
+  client cannot translate (`texm3x3pad`, `texm3x3vspec`). The pass does not
+  compile. The guard writes what they do in Direct3D 9.
+
+It runs in the standard diagnostic profile.
+
+## Line guard
+
+`app/renderer/gl-line-guard.ts` draws the boxes and grab handles that the
+client shows while the player arranges the interface (Options, Interface). The
+client sends each side as a triangle whose last two corners are the same point.
+Direct3D 9 can draw triangles as their edges only, which shows such a side as a
+line. WebGL cannot, and a triangle without an area covers no pixel. The guard
+recognises the exact corner list when the client uploads it, and draws the
+sides as lines, one device pixel wide. Other draws pass through unchanged.
+
+## Key label repair
+
+The official client labels every letter and digit key as the next one. Its
+key-name function asks the web platform layer for a key's character, and that
+layer answers `key + 1`.
+
+`app/client/certification/key-label-repair.ts` is a certified stage for
+Core and Tools launches alike. It makes the answer the key itself for a letter
+or digit and zero for any other key, which selects the client's own localized
+name. The stage proves the key-name function by its relocation-aware
+fingerprint, the exact `key + 1` body behind its one call, that nothing else
+uses that body, and the numbering in the input table. Key input never passes
+through it. The stage reports no player feature; diagnostics carry
+`transforms.keyLabelRepair` and the `wasm.keyLabelRepair` gauge.
+
+## Shader scale repair
+
+The client translates its Direct3D 9 pixel shaders to GLSL. An instruction can
+scale its result (`_x2`, `_x4`, `_d2`) and then limit it to 0..1 (`_sat`). The
+official client always writes `* 2.0`, whatever the scale, and drops the limit
+from every scaled instruction. Materials with `_x4` are half as bright as on
+Windows.
+
+`app/client/certification/shader-scale-repair.ts` is the last certified stage,
+for Core and Tools launches alike. The correct factor is already passed to the
+line format, so the repair makes the format use it, and writes the limit after
+the scale. The stage proves the instruction parser and the line writer by their
+relocation-aware fingerprints, and that the writer is the format's one user. It
+reports no player feature; diagnostics carry `transforms.shaderScaleRepair` and
+the `wasm.shaderScaleRepair` gauge.
+
+The shader guard and this repair belong together: the limit alone would darken
+materials that the wrong scale already makes too dark.
 
 ## Effective feature status
 

@@ -13,8 +13,10 @@ import {
 import type { TradeHost } from "./trade-host";
 import {
   TRADE_LIMITS,
+  changeTradeSaved,
   type TradeEvent,
   type TradeMessage,
+  type TradeSavedChange,
   type TradeSavedOffer,
   type TradeSavedState,
   type TradeSource,
@@ -500,12 +502,12 @@ function playerSaved(sender: string): boolean {
 }
 
 /** The star and Saved count show the result; only a failed write speaks (HUB-122). */
-function save(next: TradeSavedState): void {
+function save(change: TradeSavedChange): void {
   const revision = ++savedRevision;
-  saved.value = next;
+  saved.value = changeTradeSaved(saved.value, change);
   savedWrites = savedWrites.then(async () => {
     try {
-      confirmedSaved = await props.host.setSaved(next);
+      confirmedSaved = await props.host.updateSaved(change);
       if (revision === savedRevision) saved.value = confirmedSaved;
     } catch {
       if (revision === savedRevision) saved.value = confirmedSaved;
@@ -518,27 +520,24 @@ function toggleOffer(message: TradeMessage, event?: MouseEvent): void {
   if (event && event.detail > 1) return;
   if (!savedReady.value) return;
   const exists = offerSaved(message);
-  const offers = exists
-    ? saved.value.offers.filter((offer) =>
-      offer.source !== message.source || offer.timestamp !== message.timestamp
-    )
-    : [{ ...message, savedAt: Date.now() }, ...saved.value.offers]
-      .slice(0, TRADE_LIMITS.savedOffers);
+  if (!exists && saved.value.offers.length >= TRADE_LIMITS.savedOffers) {
+    showNotice(`Saved holds ${TRADE_LIMITS.savedOffers} offers. Remove one first.`, "warning");
+    return;
+  }
   // Removing the saved card the inspector shows leaves the feed's own row, if any.
   if (exists && states[message.source].savedSelection === message.timestamp) states[message.source].savedSelection = null;
-  save({ ...saved.value, offers });
+  save({ kind: "offer", offer: { ...message, savedAt: Date.now() }, saved: !exists });
 }
 
 function togglePlayer(sender: string, event?: MouseEvent): void {
   if (event && event.detail > 1) return;
   if (!savedReady.value) return;
-  const key = characterKey(sender);
   const exists = playerSaved(sender);
-  const players = exists
-    ? saved.value.players.filter((player) => characterKey(player.sender) !== key)
-    : [{ sender, savedAt: Date.now() }, ...saved.value.players]
-      .slice(0, TRADE_LIMITS.savedPlayers);
-  save({ ...saved.value, players });
+  if (!exists && saved.value.players.length >= TRADE_LIMITS.savedPlayers) {
+    showNotice(`You can follow ${TRADE_LIMITS.savedPlayers} players. Unfollow one first.`, "warning");
+    return;
+  }
+  save({ kind: "player", player: { sender, savedAt: Date.now() }, saved: !exists });
 }
 
 function openSaved(): void {

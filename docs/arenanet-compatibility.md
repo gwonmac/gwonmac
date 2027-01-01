@@ -128,7 +128,9 @@ unwitnessed field must fail TypeScript compilation or boundary validation.
 | Template saving | Unique bridge stubs, all 11 call sites, signatures, argument modes, control flow, and independently derived static storage | Serve the untouched official module; do not claim persistent template repair |
 | Native double-click | Named browser mousedown registration of the unique callback, complete producer/consumer queue-storage ledgers, the exact translator dispatch role, mouse-message table binding, click consumer, and flag-lift route, followed by the exact frame insertion and output | Keep ordinary client input; report it unavailable; never synthesize touch events |
 | Sound decode repair | Decode-task destructors, constructor, decoder open and index callback by relocation-aware fingerprint; shared vtable, `this + 88` open argument, 11,424-byte clear, registered callback slot, and the callback as the only owner of `+6680`; then the exact body hashes and output | Serve the module without the repair; the client keeps its leak |
-| Guild Wars cursor | Unique loop/callback/table/neighbour graph, both producers, and independently derived globals, buffer, and layout | Use the normal macOS pointer |
+| Key label repair | Key-name function by relocation-aware fingerprint; its one character call to an exact `key + 1` body with no other caller, table slot or export; the input table numbering A to Z, 0 to 9 and F1 to F12; then the exact body and output | Serve the module without the repair; labels name the next key |
+| Shader scale repair | Shader instruction parser and line writer by relocation-aware fingerprint; one scale format, used only by that writer; the three exact statements; then the exact output | Serve the module without the repair; some materials keep the wrong brightness |
+| Guild Wars cursor | Unique loop/callback/table/neighbour graph, both producers, and independently derived globals, buffer, and layout; cursor owner and hovered element by the relocation identity of three functions | Use the normal macOS pointer; without the owner proof only, show the client's own cursor |
 | Selected target | Complete observation base, target-field ledger, precedence, and bounded finite snapshot behavior | Disable the target reading only |
 | Party capture | Complete roster, ownership, profession, unlock, flag, skill, attribute, dirty-message, and transition lifecycle | Disable party observation and dependent Team Apply |
 | Travel | Exact four-field producer, unique current-region resolver with complete call/content witnesses, Travel message role, dispatcher, reviewed-map allowlist, bounded mailbox/drain, and transition confirmation | Disable Travel; aliases may retain only independently available Xunlai commands |
@@ -335,8 +337,8 @@ binaries and cannot grant runtime authority.
 `pnpm certification qualify WASM OUT` is the one release battery. It writes one
 record per check: runtime verdicts, native double-click, Cartography, and the
 shipped chain. The chain check prepares every release profile through template,
-Enhancement, Friends, Cartography, double-click, and the sound decode repair,
-corrupts the cached output, and requires a rebuild to the same hash.
+Enhancement, Friends, Cartography, double-click, and the sound decode, key
+label and shader scale repairs, corrupts the cached output, and requires a rebuild to the same hash.
 The release `qualify` job runs this battery on the current client. Client watch
 runs the same battery and the real-client regression suite in
 `tests/client-artifact/`. A certification pull request dispatches client watch

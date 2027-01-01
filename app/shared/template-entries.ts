@@ -10,7 +10,8 @@ const MIN_SEGMENTS = 2;
 const MAX_SEGMENTS = 3;
 
 export function parseTemplateEntries(value: unknown): TemplateExportEntry[] {
-  if (!Array.isArray(value) || value.length > TEMPLATE_CEILINGS.entries) {
+  // No limit on how many: a refused list would leave every template of the account unsaved.
+  if (!Array.isArray(value)) {
     throw new ValidationError("invalid template export");
   }
   return value.map((entry) => {

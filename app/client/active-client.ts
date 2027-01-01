@@ -47,4 +47,9 @@ export class ActiveClientSlot {
     this.currentValue = active;
     return active;
   }
+
+  /** Withdraws the client, so an update may replace its files. Only while no game is open. */
+  clear(): void {
+    this.currentValue = null;
+  }
 }

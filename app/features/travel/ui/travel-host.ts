@@ -59,6 +59,8 @@ export interface TravelHost {
   traceSearch(query: string, resultMapIds: readonly number[]): void;
 }
 
+const GUILD_HALL_UNCONFIRMED = "Guild Wars did not confirm Guild Hall travel. Try again.";
+
 export function createNativeTravelHost(
   api: GwNativeApi,
   command: TravelCommand,
@@ -81,9 +83,13 @@ export function createNativeTravelHost(
   }> | null = null;
   // A Guild Hall trip that the game has not started within 3 s; a late start is still followed.
   let delayedGuildHall: "inside" | "outside" | null = null;
+  // Loading began after that 3 s wait. It can be another trip: the player may have closed the
+  // prompt and walked through a portal. When it ends on another map, nothing failed.
+  let startedLate = false;
   const clearAttempt = () => {
     window.clearTimeout(attemptTimer);
     attemptTimer = 0;
+    startedLate = false;
     unidentifiedOriginMapId = null;
     attempt.value = { status: "idle" };
   };
@@ -113,10 +119,7 @@ export function createNativeTravelHost(
       const active = attempt.value;
       if (active.status === "loading" && active.kind === "guild-hall") {
         clearAttempt();
-        notice.value = {
-          message: "Guild Wars did not confirm Guild Hall travel. Try again.",
-          level: "warning",
-        };
+        notice.value = { message: GUILD_HALL_UNCONFIRMED, level: "warning" };
       }
     }, 30_000);
   };
@@ -250,6 +253,10 @@ export function createNativeTravelHost(
           notice.value = null;
         } else if (next.status === "waiting" && next.reason === "loading") {
           if (current.status === "queued") beginGuildHallLoading(current.target);
+        } else if (current.status === "loading" && next.status === "ready") {
+          const late = startedLate;
+          clearAttempt();
+          notice.value = late ? null : { message: GUILD_HALL_UNCONFIRMED, level: "warning" };
         }
         return;
       }
@@ -273,6 +280,7 @@ export function createNativeTravelHost(
             delayedGuildHall = null;
             notice.value = null;
           } else if (next.status === "waiting" && next.reason === "loading") {
+            startedLate = true;
             beginGuildHallLoading(hall);
           }
           return;
@@ -288,6 +296,7 @@ export function createNativeTravelHost(
           && next.status === "waiting"
           && next.reason === "loading"
         ) {
+          startedLate = true;
           beginLoading(settled.mapId);
         }
         return;
@@ -306,8 +315,10 @@ export function createNativeTravelHost(
       // Right after loading the new map can be unreadable for a moment. Only a readable other map
       // says that the trip ended elsewhere; the arrival deadline ends one that never becomes readable.
       if (current.status !== "loading" || next.status === "waiting") return;
+      const late = startedLate;
       settleAttempt(current.mapId, "loading");
       failTravel(current.mapId, "Guild Wars did not confirm arrival. Travel is ready to try again.", "warning");
+      if (late) notice.value = null;
     },
     dispose() {
       historyObservation.dispose();

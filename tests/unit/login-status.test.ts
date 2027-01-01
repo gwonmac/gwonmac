@@ -1,7 +1,7 @@
 /** The login status must give its newest message sole dismissal authority. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { installLoginStatus } from "../../app/renderer/login-status.js";
+import { createSavingStatus, installLoginStatus } from "../../app/renderer/login-status.js";
 
 test("an older timer cannot hide a newer login status", (context) => {
   context.mock.timers.enable({ apis: ["setTimeout"] });
@@ -33,4 +33,20 @@ test("disposing the owner clears its current status", () => {
   status.dispose();
 
   assert.equal(element.hidden, true);
+});
+
+test("failed saves are told once for both parts, and once when both work again", () => {
+  const shown: string[] = [];
+  const saving = createSavingStatus((text) => { shown.push(text); });
+  saving("files", false);
+  saving("files", true);
+  saving("templates", true);
+  saving("files", false);
+  saving("templates", true);
+  assert.equal(shown.length, 1);
+  saving("templates", false);
+  assert.deepEqual(shown, [
+    "Guild Wars cannot save your newest settings and templates. Check the free space on your Mac. Saving is tried again every 30 seconds.",
+    "Your newest settings and templates are saved again.",
+  ]);
 });

@@ -16,6 +16,8 @@ import { CARTOGRAPHY_CELL_MAP_UNITS, cartographyCellAt } from "./cartography-gri
 import { GAME_UNITS_PER_MAP_UNIT } from "./map-projections.js";
 import { cartographyGridStyleFingerprint } from "./cartography-paint.js";
 import type { WalkableTerrainSurface } from "./walkable-terrain-surface.js";
+import { betweenClientFrames, clientFrameUnfinished, nativeGraphicsCall } from "../../../renderer/client-frame.js";
+import { copyPixelsToNative } from "../../../renderer/native-pixels.js";
 import { paintRoute, type RouteDrawing } from "./route-paint.js";
 
 export type NativeCompassTerrainInput = Readonly<{
@@ -62,8 +64,8 @@ export function nativeCompassTerrainTile(input: Readonly<{
 export function createNativeCompassTerrainLayer(exports: WebAssembly.Exports, document: Document): NativeCompassTerrainLayer {
   const memory = exports.memory;
   const malloc = exports.malloc; const free = exports.free;
-  const publish = exports.gwonmac_compass_terrain_publish;
-  const withdraw = exports.gwonmac_compass_terrain_hide;
+  const publish = nativeGraphicsCall(exports, "gwonmac_compass_terrain_publish");
+  const withdraw = nativeGraphicsCall(exports, "gwonmac_compass_terrain_hide");
   const names = ["area", "serial", "updates", "uploads", "created", "destroyed", "size", "camera_x", "camera_y", "width", "height"] as const;
   const globals = names.map((name) => exports[`gwonmac_compass_terrain_${name}`]);
   if (!(memory instanceof WebAssembly.Memory) || typeof malloc !== "function" || typeof free !== "function"
@@ -80,8 +82,10 @@ export function createNativeCompassTerrainLayer(exports: WebAssembly.Exports, do
   let disposed = false;
   let version = "";
   let nextSerial = 0;
+  /** The tile the busy renderer has not taken yet: the next frame sends it again without painting it. */
+  let waiting: Readonly<{ key: string; pixels: Uint8ClampedArray }> | null = null;
   let outcome: "hidden" | "ready" | "unavailable" = "hidden";
-  const hide = () => { withdraw(); grid.hide(); version = ""; outcome = "hidden"; };
+  const hide = () => { betweenClientFrames(withdraw, () => { withdraw(); }); grid.hide(); version = ""; waiting = null; outcome = "hidden"; };
   const snapshot = () => ({ status: outcome, area: Number(area.value),
     updates: Number(updates.value), uploads: Number(uploads.value),
     created: Number(created.value), destroyed: Number(destroyed.value), textureSize: Number(textureSize.value) });
@@ -107,49 +111,54 @@ export function createNativeCompassTerrainLayer(exports: WebAssembly.Exports, do
           cartographyGridStyleFingerprint(input.cartography.style), input.cartography.opacity].join(":") : "no-grid",
         input.route?.version ?? "no-route"].join(":");
       if (key === version && Number(serial.value) === nextSerial && Number(area.value) === input.area) return;
-      const mapLeft = input.anchorX + tile.left / GAME_UNITS_PER_MAP_UNIT;
-      const mapTop = input.anchorY - tile.top / GAME_UNITS_PER_MAP_UNIT;
-      const logicalSize = tile.size / tile.paintScale;
-      const mapScale = tile.cssWorldScale * GAME_UNITS_PER_MAP_UNIT;
-      const canvas = input.terrain === null || input.opacity <= 0 ? painter.canvas : painter.draw({ terrain: input.terrain, version: input.version, style: input.style, opacity: input.opacity,
-        projection: {
-          box: {left: 0, top: 0, width: logicalSize, height: logicalSize}, clip: {kind: "rectangle"},
-          transform: {a: mapScale * input.terrain.mapUnitsPerPixel, b: 0, c: 0, d: mapScale * input.terrain.mapUnitsPerPixel,
-            e: (input.terrain.mapLeft - mapLeft) * mapScale, f: (input.terrain.mapTop - mapTop) * mapScale},
-        },
-      }, tile.paintScale);
-      if (input.terrain === null || input.opacity <= 0) {
-        if (painter.canvas.width !== tile.size) painter.canvas.width = tile.size;
-        if (painter.canvas.height !== tile.size) painter.canvas.height = tile.size;
-        const blank = painter.canvas.getContext("2d");
-        blank?.setTransform(1, 0, 0, 1, 0, 0); blank?.clearRect(0, 0, tile.size, tile.size);
-      }
-      if (input.cartography) {
-        const span = NATIVE_COMPASS_TERRAIN_WORLD_SPAN / GAME_UNITS_PER_MAP_UNIT;
-        if (currentCell) grid.update({ ...input.cartography, hoveredCell: inspectionRadius > 0 ? currentCell : null, revealRadius: inspectionRadius, reachRadius: 0,
-          projection: { surface: "compass", box: {left: 0, top: 0, width: logicalSize, height: logicalSize},
-            clip: {kind: "rectangle"}, transform: {a: mapScale, b: 0, c: 0, d: mapScale, e: -mapLeft * mapScale, f: -mapTop * mapScale},
-            firstCellX: Math.floor(mapLeft / CARTOGRAPHY_CELL_MAP_UNITS), lastCellX: Math.floor((mapLeft + span) / CARTOGRAPHY_CELL_MAP_UNITS),
-            firstCellY: Math.floor(mapTop / CARTOGRAPHY_CELL_MAP_UNITS), lastCellY: Math.floor((mapTop + span) / CARTOGRAPHY_CELL_MAP_UNITS), currentCell,
+      // The client is suspended inside its own frame: the next update publishes.
+      if (clientFrameUnfinished()) return;
+      if (waiting?.key !== key) {
+        const mapLeft = input.anchorX + tile.left / GAME_UNITS_PER_MAP_UNIT;
+        const mapTop = input.anchorY - tile.top / GAME_UNITS_PER_MAP_UNIT;
+        const logicalSize = tile.size / tile.paintScale;
+        const mapScale = tile.cssWorldScale * GAME_UNITS_PER_MAP_UNIT;
+        const canvas = input.terrain === null || input.opacity <= 0 ? painter.canvas : painter.draw({ terrain: input.terrain, version: input.version, style: input.style, opacity: input.opacity,
+          projection: {
+            box: {left: 0, top: 0, width: logicalSize, height: logicalSize}, clip: {kind: "rectangle"},
+            transform: {a: mapScale * input.terrain.mapUnitsPerPixel, b: 0, c: 0, d: mapScale * input.terrain.mapUnitsPerPixel,
+              e: (input.terrain.mapLeft - mapLeft) * mapScale, f: (input.terrain.mapTop - mapTop) * mapScale},
           },
-        });
-        else grid.hide();
-      } else grid.hide();
-      const gridImage = grid.image();
-      const composite = canvas?.getContext("2d");
-      if (composite && gridImage) {
-        composite.save(); composite.setTransform(1, 0, 0, 1, 0, 0);
-        composite.drawImage(gridImage.canvas, 0, 0, tile.size, tile.size); composite.restore();
+        }, tile.paintScale);
+        if (input.terrain === null || input.opacity <= 0) {
+          if (painter.canvas.width !== tile.size) painter.canvas.width = tile.size;
+          if (painter.canvas.height !== tile.size) painter.canvas.height = tile.size;
+          const blank = painter.canvas.getContext("2d");
+          blank?.setTransform(1, 0, 0, 1, 0, 0); blank?.clearRect(0, 0, tile.size, tile.size);
+        }
+        if (input.cartography) {
+          const span = NATIVE_COMPASS_TERRAIN_WORLD_SPAN / GAME_UNITS_PER_MAP_UNIT;
+          if (currentCell) grid.update({ ...input.cartography, hoveredCell: inspectionRadius > 0 ? currentCell : null, revealRadius: inspectionRadius, reachRadius: 0,
+            projection: { surface: "compass", box: {left: 0, top: 0, width: logicalSize, height: logicalSize},
+              clip: {kind: "rectangle"}, transform: {a: mapScale, b: 0, c: 0, d: mapScale, e: -mapLeft * mapScale, f: -mapTop * mapScale},
+              firstCellX: Math.floor(mapLeft / CARTOGRAPHY_CELL_MAP_UNITS), lastCellX: Math.floor((mapLeft + span) / CARTOGRAPHY_CELL_MAP_UNITS),
+              firstCellY: Math.floor(mapTop / CARTOGRAPHY_CELL_MAP_UNITS), lastCellY: Math.floor((mapTop + span) / CARTOGRAPHY_CELL_MAP_UNITS), currentCell,
+            },
+          });
+          else grid.hide();
+        } else grid.hide();
+        const gridImage = grid.image();
+        const composite = canvas?.getContext("2d");
+        if (composite && gridImage) {
+          composite.save(); composite.setTransform(1, 0, 0, 1, 0, 0);
+          composite.drawImage(gridImage.canvas, 0, 0, tile.size, tile.size); composite.restore();
+        }
+        const context = canvas?.getContext("2d");
+        if (!canvas || !context) { hide(); outcome = "unavailable"; return; }
+        if (input.route) {
+          const scale = mapScale * tile.paintScale;
+          context.save(); context.setTransform(1, 0, 0, 1, 0, 0);
+          paintRoute(context, input.route, { a: scale, d: scale, e: -mapLeft * scale, f: -mapTop * scale }, 2 * tile.paintScale);
+          context.restore();
+        }
+        waiting = { key, pixels: context.getImageData(0, 0, tile.size, tile.size).data };
       }
-      const context = canvas?.getContext("2d");
-      if (!canvas || !context) { hide(); outcome = "unavailable"; return; }
-      if (input.route) {
-        const scale = mapScale * tile.paintScale;
-        context.save(); context.setTransform(1, 0, 0, 1, 0, 0);
-        paintRoute(context, input.route, { a: scale, d: scale, e: -mapLeft * scale, f: -mapTop * scale }, 2 * tile.paintScale);
-        context.restore();
-      }
-      const pixels = context.getImageData(0, 0, tile.size, tile.size).data;
+      const { pixels } = waiting;
       const bytes = NATIVE_COMPASS_TERRAIN_HEADER_BYTES + pixels.length;
       // The existing native allocator and copied GrTex input remain private to
       // this loader. No pointer or generic write is published through diagnostics.
@@ -166,17 +175,12 @@ export function createNativeCompassTerrainLayer(exports: WebAssembly.Exports, do
         header.setUint32(8, input.area, true); header.setUint32(12, tile.size, true);
         header.setFloat32(16, tile.left, true); header.setFloat32(20, tile.top, true);
         header.setFloat32(24, NATIVE_COMPASS_TERRAIN_WORLD_SPAN, true); header.setUint32(28, nextSerial, true);
-        const target = new Uint8Array(memory.buffer, region + NATIVE_COMPASS_TERRAIN_HEADER_BYTES, pixels.length);
-        // GrTex format 0 is the native packed ARGB control; its byte order is BGRA.
-        for (let at = 0; at < pixels.length; at += 4) {
-          target[at] = pixels[at + 2]!; target[at + 1] = pixels[at + 1]!;
-          target[at + 2] = pixels[at]!; target[at + 3] = pixels[at + 3]!;
-        }
+        copyPixelsToNative(pixels, memory, region + NATIVE_COMPASS_TERRAIN_HEADER_BYTES);
         const result = publish(region, bytes);
         // Busy: the native renderer still holds the texture. Keep it and retry.
         if (result === NATIVE_PUBLISH_BUSY) return;
         if (result !== 1) { hide(); outcome = "unavailable"; return; }
-        version = key; outcome = "ready";
+        version = key; waiting = null; outcome = "ready";
       } finally {
         free(region);
       }

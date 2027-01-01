@@ -48,9 +48,12 @@ const GAME_CONTEXT_OFFSET = Object.freeze({ items: 0x40, trade: 0x58 });
 const ITEM_CONTEXT_OFFSET = Object.freeze({ inventory: 0xf8 });
 const ITEM_ARRAY_OFFSET = Object.freeze({ buffer: 0xb8, size: 0xc0 });
 const ITEM_BYTES = 0x54;
-const TRADE_OFFSET = Object.freeze({ flags: 0, playerItems: 0x14, playerItemCount: 0x1c });
-// GWCA's Wasm TradeMgr permits add/remove only in this exact state. The
-// native GmTradeCart add path asserts !playerAdded || !m_isDisabled.
+// The action the trade session waits for the server to answer, 0 for none.
+const TRADE_OFFSET = Object.freeze({ flags: 0, waitingAction: 4, playerItems: 0x14, playerItemCount: 0x1c });
+// Bit 0: a trade session exists. Bit 1: the player submitted the offer. Bit 2:
+// the player accepted. An offer the player has not opened also reads 1, because
+// opening it is local to the trade window. The native GmTradeCart add path
+// asserts !playerAdded || !m_isDisabled.
 const TRADE_EDITABLE_FLAGS = 1;
 // A move or trade action the server has not answered becomes retryable after
 // Toolbox's three seconds.
@@ -300,6 +303,25 @@ export function quickItemMoveFindAncestor(
       localGet(3), i32Load(frameHashOffset), localGet(1), op(0x46, 0x04, 0x40), localGet(3), op(0x0f, 0x0b),
       localGet(2), call(frameParent), localSet(2), localGet(4), i32Const(1), op(0x6a), localSet(4), op(0x0c), uleb(0),
     op(0x0b, 0x0b), i32Const(0), op(0x0b),
+  );
+}
+
+/** The native resolver asserts on an id whose frame is gone, and a click can
+ * wait in the mailbox while its window closes. Checks the id against the live
+ * frame table before the native hierarchy walk. */
+export function quickItemMoveFindLiveAncestor(
+  layout: NonNullable<KnownEnhancementBuild["preGameControls"]>["layout"],
+  findAncestor: number,
+): Uint8Array {
+  return concat(
+    // params frame id, hash; locals array, frame
+    uleb(1), uleb(2), op(0x7f),
+    localGet(0), i32Const(layout.frameCount), i32Load(), op(0x4f),
+      localGet(0), i32Const(16_384), op(0x4f, 0x72, 0x04, 0x40), ret(0), op(0x0b),
+    i32Const(layout.frameArray), i32Load(), localGet(0), i32Const(4), op(0x6c, 0x6a), localSet(2), requireMemory(2, 4),
+    localGet(2), i32Load(), localSet(3), requireMemory(3, layout.frameBytes),
+    localGet(3), i32Load(layout.frameId), localGet(0), op(0x47, 0x04, 0x40), ret(0), op(0x0b),
+    localGet(0), localGet(1), call(findAncestor), op(0x0b),
   );
 }
 
@@ -665,6 +687,19 @@ export function quickItemMoveHandler(c: QuickHandlerConfig): Uint8Array {
       requireMemory(6, TRADE_OFFSET.playerItemCount + 4),
       localGet(6), i32Load(TRADE_OFFSET.flags), localSet(15),
     op(0x0b),
+    // An incoming offer shows its View button until the player opens it, and
+    // opening removes the button and creates the cart in one step. Only that
+    // exact pair makes the session no trade yet; a missing cart alone does not.
+    localGet(15), i32Const(TRADE_EDITABLE_FLAGS), op(0x46, 0x04, 0x40),
+      i32Const(c.certificate.tradeCartFrameHash), call(c.findFrame), op(0x45, 0x04, 0x40),
+        i32Const(c.certificate.tradeViewFrameHash), call(c.findFrame), localSet(8),
+        localGet(8), op(0x04, 0x40),
+          localGet(8), i32Load(c.layout.frameId), i32Const(c.certificate.tradeDialogFrameHash), call(c.findAncestor), op(0x04, 0x40),
+            i32Const(0), localSet(15),
+          op(0x0b),
+        op(0x0b),
+      op(0x0b),
+    op(0x0b),
     // Nothing waits for the server once the offer is closed or locked.
     localGet(15), i32Const(TRADE_EDITABLE_FLAGS), op(0x47, 0x04, 0x40), clearTradePending(globals), op(0x0b),
     // Classify the source independently of permission to edit the offer.
@@ -715,6 +750,13 @@ export function quickItemMoveHandler(c: QuickHandlerConfig): Uint8Array {
       i32Const(QUICK_ITEM_MOVE_COMMAND), globalSet(c.pendingGlobal), ret(1),
     op(0x0b),
     localGet(14), i32Const(CLICK_ACTION.addToTrade), op(0x4f, 0x04, 0x40),
+      // The session takes one action at a time. During the wait the native cart
+      // still draws a second item but never offers it, and asserts when that
+      // row is taken back. Keep this one click in the mailbox until the server
+      // answers; each retry checks the item, trade state and cart again.
+      localGet(6), i32Load(TRADE_OFFSET.waitingAction), op(0x04, 0x40),
+        i32Const(QUICK_ITEM_MOVE_COMMAND), globalSet(c.pendingGlobal), ret(1),
+      op(0x0b),
       localGet(6), i32Load(TRADE_OFFSET.playerItemCount), localSet(10),
       localGet(10), i32Const(TRADE_MAX_ITEMS), op(0x4b, 0x04, 0x40), ret(1), op(0x0b),
       localGet(6), i32Load(TRADE_OFFSET.playerItems), localSet(9),
@@ -729,9 +771,8 @@ export function quickItemMoveHandler(c: QuickHandlerConfig): Uint8Array {
         localGet(11), i32Const(1), op(0x6a), localSet(11), op(0x0c), uleb(0),
       op(0x0b, 0x0b),
       globalGet(globals.scratch), localSet(12),
-      // The offer list changes only when the server confirms. The native cart
-      // asserts on a second add of one item and on an eighth item, so each
-      // action sent is remembered until the list shows it or it times out.
+      // The offer list changes only when the server confirms, so each action
+      // sent is also remembered until the list shows it or it times out.
       call(c.certificate.timer.functionIndex), localSet(16),
       op(0x02, 0x40, 0x03, 0x40),
         localGet(18), i32Const(TRADE_MAX_ITEMS), op(0x4f, 0x0d), uleb(1),
@@ -872,6 +913,10 @@ export function applyQuickItemMoveTransform(options: Readonly<{
     options.preGame.layout.frameId,
     options.preGame.layout.frameBytes,
   ));
+  const findLiveAncestor = append(
+    options.types.binaryType,
+    quickItemMoveFindLiveAncestor(options.preGame.layout, findAncestor),
+  );
   const sameItem = append(options.types.binaryType, quickItemMoveSameItem());
   const itemLookup = append(
     options.types.unaryType,
@@ -905,7 +950,7 @@ export function applyQuickItemMoveTransform(options: Readonly<{
     findFrame,
     frameDispatch: action.frameDispatch.functionIndex,
     frameDispatchOffset: action.frameDispatchOffset,
-    findAncestor,
+    findAncestor: findLiveAncestor,
     storageExecutor: executor,
     pendingGlobal: options.pendingGlobal,
     argumentGlobalBase: options.argumentGlobalBase,

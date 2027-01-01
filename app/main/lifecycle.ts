@@ -8,6 +8,9 @@
  * settings write failed is exactly the quit that strands a process. Diagnostics
  * are flushed last, once every task has had its chance to record something.
  *
+ * Cleanup cannot be taken back, so what the player may still decide comes before it: the one quit
+ * check, which a quit request and an update install ask first.
+ *
  * Sandbox enabling lives here for the same reason: it is the other thing that
  * must happen at a fixed point in the application's life, before `ready` or not
  * at all.
@@ -31,6 +34,24 @@ export function onAppQuit(task: CleanupTask): () => void {
     const i = cleanups.indexOf(task);
     if (i >= 0) cleanups.splice(i, 1);
   };
+}
+
+let quitCheck: () => Promise<boolean> = async () => true;
+
+/** The one question before cleanup. It answers false when the player chose to stay. */
+export function onQuitCheck(check: () => Promise<boolean>): void {
+  quitCheck = check;
+}
+
+/** Whether cleanup may start. A check that fails does not keep the app open. */
+export async function mayQuit(): Promise<boolean> {
+  if (quitting) return true;
+  try {
+    return await quitCheck();
+  } catch (err) {
+    console.error("quit check failed", err);
+    return true;
+  }
 }
 
 /**
@@ -108,11 +129,17 @@ export function enableSandboxBeforeReady(): void {
 }
 
 export function wireLifecycle(): void {
+  let asking = false;
   app.on("before-quit", (event) => {
     if (quitting) return;
-    logEvent({ k: "app.beforeQuit" });
     event.preventDefault();
-    void runQuitCleanup().finally(() => app.exit(0));
+    if (asking) return;
+    asking = true;
+    logEvent({ k: "app.beforeQuit" });
+    void mayQuit().then((leave) => {
+      asking = false;
+      if (leave) void runQuitCleanup().finally(() => app.exit(0));
+    });
   });
 
   app.on("window-all-closed", () => {

@@ -39,7 +39,7 @@ if (!input) {
       (c["cache.coalesced"] ?? 0);
 
     console.log(`Session       ${manifest.sessionId}`);
-    console.log(`App           ${manifest.applicationVersion}`);
+    console.log(`App           ${manifest.applicationVersion}${manifest.distributionChannel === null ? " (local build)" : ""}`);
     console.log(
       `Client build  ${String(summary.latest["client.buildId"] ?? "unknown")}` +
         (summary.latest["update.usingCachedClient"]

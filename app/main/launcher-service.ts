@@ -41,6 +41,9 @@ export function createLauncherService(input: Readonly<{
     accounts,
     state: launcherState,
     activeClient: () => clientRuntime.active,
+    refreshClient: () => clientRuntime.refreshBeforePlay(
+      () => accounts.draining || windowRegistry.gameWindows().length > 0,
+    ),
     getProgress: () => clientRuntime.progress,
     getAppUpdate: () => updater.state(),
     getSettings: () => shell.currentSettings() ?? settings,

@@ -27,6 +27,9 @@ type GwClientImports = Parameters<
   typeof import('./gl-program-cache.js').installGlProgramCache
 >[0]['imports'] &
   Parameters<
+    typeof import('./gl-texture-guard.js').installGlTextureGuard
+  >[0]['imports'] &
+  Parameters<
     typeof import('./template-save-compatibility.js').installTemplateSaveCompatibility
   >[0]['imports'] &
   Parameters<
@@ -112,8 +115,6 @@ type GwGameModule = {
 
   // Published by the generated glue, so absent until it has run.
   HEAPU8?: Uint8Array;
-  SDL2?: { audioContext?: AudioContext };
-  audioContext?: AudioContext;
   oskIsActive?: boolean;
   oskActiveInput?: EventTarget | null;
 };
@@ -212,6 +213,7 @@ let automaticCharacterReturn:
   | import('./automatic-character-return.js').AutomaticCharacterReturn
   | null = null;
 let loginStatus: import('./login-status.js').LoginStatus | null = null;
+let savingStatus: ReturnType<typeof import('./login-status.js').createSavingStatus> | null = null;
 let startHubPageParts: typeof import('../features/hub-page-parts.js').startHubPageParts;
 let stopHubPageParts = (): void => {};
 const diagnosticProfile = native().init.diagnosticProfile;
@@ -567,6 +569,10 @@ let host: typeof import('./graphics.js') &
   typeof import('./client-exit.js') &
   typeof import('./wasm-memory-attribution.js') &
   typeof import('./gl-program-cache.js') &
+  typeof import('./gl-texture-guard.js') &
+  typeof import('./audio-resume.js') &
+  typeof import('./gl-shader-guard.js') &
+  typeof import('./gl-line-guard.js') &
   typeof import('./filesystem.js') &
   typeof import('./input.js') &
   typeof import('./input-trace.js') &
@@ -647,6 +653,12 @@ Module = {
 
   // Take over instantiation so the EGL imports can be patched first.
   instantiateWasm(imports, success) {
+    // Innermost, so the texture layers below cannot pass it.
+    if (glOverridesEnabled) {
+      host.installGlTextureGuard({ imports, log });
+      host.installGlShaderGuard(WebGL2RenderingContext.prototype);
+      host.installGlLineGuard(WebGL2RenderingContext.prototype);
+    }
     const memoryAttribution = host.installWasmMemoryAttribution({
       imports,
       module: Module,
@@ -992,8 +1004,15 @@ Module = {
     heapWarning?.hide();
     const heapBytes = wasmHeapBytes();
     window.gwLoading?.failCrash(crashTechnicalDetail(reason, heapBytes));
+    // Read now: the client's frames are gone after the first await. V8 keeps ten by default, and
+    // the assertion's own frames would use most of them.
+    const errors = Error as ErrorConstructor & { stackTraceLimit: number };
+    const stackLimit = errors.stackTraceLimit;
+    errors.stackTraceLimit = 50;
+    const abortStack = new Error('client abort').stack ?? '';
+    errors.stackTraceLimit = stackLimit;
     void (async () => {
-      const { classifyWasmAbortReason, wasmAbortFingerprint } =
+      const { classifyWasmAbortReason, wasmAbortFingerprint, wasmAbortStack } =
         await import('./wasm-abort-reason.js');
       await native().diagnostics.recordRendererMilestone(
         'wasm.abort',
@@ -1002,6 +1021,7 @@ Module = {
           reasonKind: classifyWasmAbortReason(reason),
           fingerprint: wasmAbortFingerprint(reason),
           heapBytes,
+          stack: wasmAbortStack(reason, abortStack),
         },
       );
     })().catch(() => {});
@@ -1041,15 +1061,24 @@ Module = {
 };
 
 function mountGameFilesystem() {
+  let templatesChanged: (() => void) | null = null;
   host.installGameFilesystem({
     module: clientRuntime(),
     log,
     async restoreTemplates(fs) {
-      const library = await native().profileTemplates.loadTemplates();
+      const { exportEntries, replaceTemplateProjection } = await import('./template-store.js');
+      const library = await native().profileTemplates.loadTemplates(exportEntries(fs));
+      const { accountTemplatesReady, createTemplateAutosave, saveAccountTemplates } = await import('./account-templates.js');
+      if (library) await replaceTemplateProjection(fs, library.entries);
+      accountTemplatesReady();
       if (!library) return;
-      const { replaceTemplateProjection } = await import('./template-store.js');
-      await replaceTemplateProjection(fs, library.entries);
+      templatesChanged = createTemplateAutosave(saveAccountTemplates, (error) => {
+        savingStatus?.('templates', error !== undefined);
+        if (error !== undefined) log('[err] account templates not saved:', error instanceof Error ? error.name : 'unknown error');
+      });
     },
+    templatesChanged: () => templatesChanged?.(),
+    savingFailed: (failing) => savingStatus?.('files', failing),
     failed(error) {
       window.gwDiagnostics?.event('filesystem.persistenceFailed', error);
       log(
@@ -1130,20 +1159,11 @@ function loadGlue(isProxyRouteLabel: (route: string) => boolean) {
     return origOpen.call(this, method, url, ...rest);
   };
 
-  const resumeAudio = () => {
-    const ctx = Module.SDL2?.audioContext || Module.audioContext;
-    if (ctx && ctx.state === 'suspended') {
-      ctx.resume()
-        .then(() => log('audio: resumed'))
-        .catch(reportAudioFailure);
-    }
-  };
-  function reportAudioFailure(error: unknown) {
-    window.gwDiagnostics?.event('audio.resumeFailed', error);
-  }
-  for (const ev of ['pointerdown', 'keydown']) {
-    window.addEventListener(ev, resumeAudio, true);
-  }
+  host.installAudioResume({
+    window,
+    onFailure: (error) => window.gwDiagnostics?.event('audio.resumeFailed', error),
+    log,
+  });
 
   // The trace observes the input host and is switched on from the menu. It is
   // built here, before the host, because the host takes it once and never asks
@@ -1265,12 +1285,13 @@ function loadGlue(isProxyRouteLabel: (route: string) => boolean) {
   disposeFeatureFacts = native().features.onChange(applyFeatureFacts);
   const [
     { installAutomaticCharacterReturn },
-    { installLoginStatus },
+    { createSavingStatus, installLoginStatus },
   ] = await Promise.all([
     import('./automatic-character-return.js'),
     import('./login-status.js'),
   ]);
   loginStatus = installLoginStatus(document.getElementById('login-status'));
+  savingStatus = createSavingStatus(loginStatus.show);
   automaticCharacterReturn = installAutomaticCharacterReturn({
     claimIntent: () => native().app.claimRelogIntent(),
     input: () => inputHost,
@@ -1287,6 +1308,10 @@ function loadGlue(isProxyRouteLabel: (route: string) => boolean) {
       memoryAttribution,
       graphics,
       glProgramCache,
+      glTextureGuard,
+      audioResume,
+      glShaderGuard,
+      glLineGuard,
       filesystem,
       input,
       inputTraceModule,
@@ -1312,6 +1337,10 @@ function loadGlue(isProxyRouteLabel: (route: string) => boolean) {
       import('./wasm-memory-attribution.js'),
       import('./graphics.js'),
       import('./gl-program-cache.js'),
+      import('./gl-texture-guard.js'),
+      import('./audio-resume.js'),
+      import('./gl-shader-guard.js'),
+      import('./gl-line-guard.js'),
       import('./filesystem.js'),
       import('./input.js'),
       import('./input-trace.js'),
@@ -1337,6 +1366,10 @@ function loadGlue(isProxyRouteLabel: (route: string) => boolean) {
       ...memoryAttribution,
       ...graphics,
       ...glProgramCache,
+      ...glTextureGuard,
+      ...audioResume,
+      ...glShaderGuard,
+      ...glLineGuard,
       ...filesystem,
       ...input,
       ...inputTraceModule,

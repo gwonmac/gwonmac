@@ -2,7 +2,7 @@
  * Owns Trade renderer-to-main channels.
  *
  * The saved document goes through the part's file gate (`run`, given in through
- * getTradeSaved and setTradeSaved). The feed and network calls are refused the
+ * getTradeSaved and updateTradeSaved). The feed and network calls are refused the
  * same way while Trade Chat is off, but stay outside that gate: every settings
  * change waits for it to drain, and must not wait on the network.
  *
@@ -12,9 +12,10 @@
 import { AllowlistError } from "../../../shared/errors.js";
 import {
   parseTraderPriceHistoryRequest,
-  parseTradeSavedState,
+  parseTradeSavedChange,
   parseTradeSearchRequest,
   parseTradeSource,
+  type TradeSavedChange,
   type TradeSavedState,
 } from "../../../shared/trade-chat.js";
 import type { TradeChatService } from "./trade-chat-service.js";
@@ -32,7 +33,7 @@ export interface TradeIpcContext {
   /** Reads the saved document behind the file gate, which refuses while Trade Chat is off. */
   getTradeSaved: () => Promise<TradeSavedState>;
   /** Writes the saved document behind the file gate, which refuses while Trade Chat is off. */
-  setTradeSaved: (value: TradeSavedState) => Promise<TradeSavedState>;
+  updateTradeSaved: (change: TradeSavedChange) => Promise<TradeSavedState>;
 }
 
 export function tradeChannelDefinitions(
@@ -68,7 +69,7 @@ export function tradeChannelDefinitions(
 
     tradeSavedGet: channel(nothing, () => ctx.getTradeSaved()),
 
-    tradeSavedSet: channel(one(parseTradeSavedState), (_win, value) => ctx.setTradeSaved(value)),
+    tradeSavedUpdate: channel(one(parseTradeSavedChange), (_win, change) => ctx.updateTradeSaved(change)),
 
     marketRatesGet: channel(nothing, async () => {
       requireEnabled();

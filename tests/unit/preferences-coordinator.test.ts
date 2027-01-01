@@ -5,6 +5,7 @@ import type { FileHandle } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
+import { onSetAsideReport } from "../../app/main/core/json-document.js";
 import { PreferencesCoordinator } from "../../app/main/core/preferences-coordinator.js";
 import { DEFAULT_SETTINGS, type AppSettings } from "../../app/shared/settings/index.js";
 import {
@@ -469,5 +470,20 @@ describe("PreferencesCoordinator", () => {
     assert.ok(partial);
     assert.equal(partial.status, "partial");
     assert.equal((await coordinator.getSettings()).showDiagnostics, true);
+  });
+
+  it("tells the player when the settings file was damaged while the app runs", async () => {
+    const { coordinator, settings } = await fixture();
+    await coordinator.write({ kind: "settings", patch: { autoRelogAfterReload: true } });
+    const told: string[] = [];
+    onSetAsideReport((name) => { told.push(name); });
+    try {
+      await writeFile(settings, "{half");
+      await coordinator.getSettings();
+      await coordinator.getSettings();
+      assert.deepEqual(told, ["settings"]);
+    } finally {
+      onSetAsideReport(() => undefined);
+    }
   });
 });

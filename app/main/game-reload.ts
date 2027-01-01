@@ -12,7 +12,6 @@ import type { AppSettings } from "../shared/settings/index.js";
 import type { SocketManager } from "./core/sockets.js";
 import type { logEvent } from "./diagnostics.js";
 
-const RELOAD_SYNC_BUDGET_MS = 1_500;
 const RELOG_INTENT_BUDGET_MS = 5 * 60_000;
 
 type RelogIntent = Readonly<{
@@ -25,13 +24,14 @@ export interface GameReloadDependencies {
   getSettings(): Promise<AppSettings>;
   diagnosticOwner(win: BrowserWindow): number;
   record: typeof logEvent;
-  sync(win: BrowserWindow): Promise<RendererCommandOutcome>;
+  /** Saves the game files; `leave` is false when the player chose to stay after a failed save. */
+  save(win: BrowserWindow): Promise<Readonly<{ leave: boolean; outcome: RendererCommandOutcome }>>;
   load(win: BrowserWindow, url: string): Promise<void>;
   rendererUrl: string;
 }
 
 export class GameReloader {
-  private readonly active = new WeakMap<BrowserWindow, Promise<void>>();
+  private readonly active = new WeakMap<BrowserWindow, Promise<boolean>>();
   private readonly relogIntents = new WeakMap<BrowserWindow, RelogIntent>();
   private readonly dependencies: GameReloadDependencies;
 
@@ -39,7 +39,8 @@ export class GameReloader {
     this.dependencies = dependencies;
   }
 
-  reload(win: BrowserWindow, cause: GameReloadCause): Promise<void> {
+  /** False when the player chose to keep playing; the game is then untouched. */
+  reload(win: BrowserWindow, cause: GameReloadCause): Promise<boolean> {
     const current = this.active.get(win);
     if (current) return current;
 
@@ -73,35 +74,27 @@ export class GameReloader {
   private async reloadOnce(
     win: BrowserWindow,
     cause: GameReloadCause,
-  ): Promise<void> {
-    if (win.isDestroyed() || win.webContents.isDestroyed()) return;
+  ): Promise<boolean> {
+    if (win.isDestroyed() || win.webContents.isDestroyed()) return true;
     const ownerId = this.dependencies.diagnosticOwner(win);
     const autoRelogAfterReload = (
       await this.dependencies.getSettings()
     ).autoRelogAfterReload;
+    this.dependencies.record({ k: "gameReload.requested", cause }, ownerId);
+    const { leave, outcome } = await this.dependencies.save(win);
+    if (outcome !== "completed") {
+      this.dependencies.record({ k: "gameReload.syncIncomplete", outcome }, ownerId);
+    }
+    if (!leave) return false;
+    this.relogIntents.delete(win);
+    if (win.isDestroyed() || win.webContents.isDestroyed()) return true;
     if (autoRelogAfterReload) {
       this.relogIntents.set(win, {
         expiresAt: Date.now() + RELOG_INTENT_BUDGET_MS,
         sourceDocumentId: win.webContents.mainFrame.routingId,
       });
     }
-    else this.relogIntents.delete(win);
-
-    this.dependencies.record({ k: "gameReload.requested", cause }, ownerId);
-    const sync = this.dependencies.sync(win);
     this.dependencies.sockets.closeAll(win.webContents.id);
-    const syncOutcome = await boundedSync(sync);
-    if (syncOutcome !== "completed") {
-      this.dependencies.record(
-        { k: "gameReload.syncIncomplete", outcome: syncOutcome },
-        ownerId,
-      );
-    }
-
-    if (win.isDestroyed() || win.webContents.isDestroyed()) {
-      this.relogIntents.delete(win);
-      return;
-    }
     try {
       await this.dependencies.load(win, this.dependencies.rendererUrl);
       this.dependencies.record({ k: "gameReload.loaded", cause }, ownerId);
@@ -111,21 +104,10 @@ export class GameReloader {
           ownerId,
         );
       }
+      return true;
     } catch (error) {
       this.relogIntents.delete(win);
       throw error;
     }
   }
-}
-
-async function boundedSync(
-  sync: Promise<RendererCommandOutcome>,
-): Promise<RendererCommandOutcome> {
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  const budget = new Promise<"timed-out">((resolve) => {
-    timer = setTimeout(() => resolve("timed-out"), RELOAD_SYNC_BUDGET_MS);
-  });
-  const outcome = await Promise.race([sync, budget]);
-  if (timer !== null) clearTimeout(timer);
-  return outcome;
 }

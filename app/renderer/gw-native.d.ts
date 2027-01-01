@@ -181,6 +181,11 @@ declare global {
     ): void;
     cache(source: "memory" | "native" | "coalesced"): void;
     glProgramQuery(hit: boolean): void;
+    glTexture(
+      outcome:
+        | "strayError" | "strayOutOfMemory" | "depthUnitKept"
+        | "storageRejected" | "storageOutOfMemory",
+    ): void;
     scheduler(event: "eviction" | "promotion"): void;
     socketSend(
       started: number,

@@ -226,8 +226,7 @@ async function reloadGameOrShowError(
   cause: "menu" | "command-q",
 ): Promise<QuitOrReloadOutcome> {
   try {
-    await host.reloadGame(win, cause);
-    return "left";
+    return await host.reloadGame(win, cause) ? "left" : "stayed";
   } catch {
     await dialog.showMessageBox(win, {
       type: "error",

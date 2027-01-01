@@ -4,13 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import {
-  clearRejectedClient,
   clientFingerprint,
   confirmClientCandidate,
   markClientCandidate,
   readClientCandidate,
-  readRejectedClient,
-  rejectClientCandidate,
+  rollbackClientCandidate,
   restoreInvalidClientCandidate,
 } from "../../app/client/client-compatibility.js";
 import { migrateLegacyPublishedClientManifest } from "../../app/client/published-client.js";
@@ -81,11 +79,10 @@ describe("client compatibility", () => {
     assert.notEqual(changed, first);
   });
 
-  it("rejects a failed candidate once and records its fingerprint", async () => {
+  it("rolls a failed candidate back once", async () => {
     const root = await mkdtemp(join(tmpdir(), "gw-client-rollback-"));
     const artifacts = join(root, "artifacts");
     const previousArtifacts = join(root, "artifacts.previous");
-    const rejectedPath = join(root, "rejected-client.json");
     const fingerprint = clientFingerprint(new Manifest(rawManifest()));
     await mkdir(artifacts);
     await mkdir(previousArtifacts);
@@ -95,23 +92,13 @@ describe("client compatibility", () => {
     await markClientCandidate(artifacts, fingerprint);
 
     assert.deepEqual(
-      await rejectClientCandidate({
-        artifacts,
-        rejectedPath,
-        hostVersion: "1.0.0",
-      }),
+      await rollbackClientCandidate(artifacts),
       { fingerprint },
     );
     assert.equal(await readFile(join(artifacts, "client"), "utf8"), "working");
-    assert.equal(await readRejectedClient(rejectedPath, "1.0.0"), fingerprint);
-    assert.equal(await readRejectedClient(rejectedPath, "1.0.1"), null);
     assert.equal(await missing(previousArtifacts), true);
     assert.equal(
-      await rejectClientCandidate({
-        artifacts,
-        rejectedPath,
-        hostVersion: "1.0.0",
-      }),
+      await rollbackClientCandidate(artifacts),
       null,
     );
   });
@@ -130,68 +117,40 @@ describe("client compatibility", () => {
     assert.equal(await missing(join(artifacts, ".candidate.json")), false);
   });
 
-  it("clears only the rejection record for an explicit retry", async () => {
-    const root = await mkdtemp(join(tmpdir(), "gw-client-retry-"));
-    const artifacts = join(root, "artifacts");
-    const rejectedPath = join(root, "rejected-client.json");
-    await mkdir(artifacts);
-    await writeFile(join(artifacts, "client"), "verified");
-    await writeFile(rejectedPath, "rejected");
-
-    await clearRejectedClient(rejectedPath);
-
-    assert.equal(await missing(rejectedPath), true);
-    assert.equal(await readFile(join(artifacts, "client"), "utf8"), "verified");
-  });
-
   it("promotes a rendered candidate and removes rollback state", async () => {
     const root = await mkdtemp(join(tmpdir(), "gw-client-promote-"));
     const artifacts = join(root, "artifacts");
     const previousArtifacts = join(root, "artifacts.previous");
-    const rejectedPath = join(root, "rejected-client.json");
     const fingerprint = clientFingerprint(new Manifest(rawManifest()));
     await mkdir(artifacts);
     await mkdir(previousArtifacts);
     await markClientCandidate(artifacts, fingerprint);
-    await writeFile(
-      rejectedPath,
-      JSON.stringify({
-        formatVersion: 1,
-        fingerprint: "a".repeat(64),
-        hostVersion: "1.0.0",
-      }),
-    );
 
     assert.equal(
       await confirmClientCandidate({
         artifacts,
-        rejectedPath,
         expectedFingerprint: fingerprint,
       }),
       fingerprint,
     );
     assert.equal(await missing(join(artifacts, ".candidate.json")), true);
     assert.equal(await missing(previousArtifacts), true);
-    assert.equal(await missing(rejectedPath), true);
   });
 
   it("refuses to confirm a candidate marker that changed", async () => {
     const root = await mkdtemp(join(tmpdir(), "gw-client-stale-confirm-"));
     const artifacts = join(root, "artifacts");
     const previousArtifacts = join(root, "artifacts.previous");
-    const rejectedPath = join(root, "rejected-client.json");
     const expectedFingerprint = "a".repeat(64);
     const replacementFingerprint = "b".repeat(64);
     await mkdir(artifacts);
     await mkdir(previousArtifacts);
     await markClientCandidate(artifacts, replacementFingerprint);
     await writeFile(join(previousArtifacts, "client"), "rollback");
-    await writeFile(rejectedPath, "rejection");
 
     assert.equal(
       await confirmClientCandidate({
         artifacts,
-        rejectedPath,
         expectedFingerprint,
       }),
       null,
@@ -206,28 +165,12 @@ describe("client compatibility", () => {
       await readFile(join(previousArtifacts, "client"), "utf8"),
       "rollback",
     );
-    assert.equal(await readFile(rejectedPath, "utf8"), "rejection");
-  });
-
-  it("does not interpret unknown persisted record versions", async () => {
-    const root = await mkdtemp(join(tmpdir(), "gw-client-schema-"));
-    const rejectedPath = join(root, "rejected-client.json");
-    await writeFile(
-      rejectedPath,
-      JSON.stringify({
-        formatVersion: 2,
-        fingerprint: "a".repeat(64),
-        hostVersion: "1.0.0",
-      }),
-    );
-    assert.equal(await readRejectedClient(rejectedPath, "1.0.0"), null);
   });
 
   it("prefers the previous complete client when the marker is corrupt", async () => {
     const root = await mkdtemp(join(tmpdir(), "gw-client-torn-marker-"));
     const artifacts = join(root, "artifacts");
     const previousArtifacts = join(root, "artifacts.previous");
-    const rejectedPath = join(root, "rejected-client.json");
     await mkdir(artifacts);
     await mkdir(previousArtifacts);
     await writeFile(join(artifacts, "client"), "uncertain");
@@ -236,15 +179,10 @@ describe("client compatibility", () => {
     await verifiableGeneration(previousArtifacts);
 
     assert.deepEqual(
-      await restoreInvalidClientCandidate({
-        artifacts,
-        rejectedPath,
-        hostVersion: "1.0.0",
-      }),
+      await restoreInvalidClientCandidate(artifacts),
       { fingerprint: null },
     );
     assert.equal(await readFile(join(artifacts, "client"), "utf8"), "working");
     assert.equal(await missing(previousArtifacts), true);
-    assert.equal(await missing(rejectedPath), true);
   });
 });
