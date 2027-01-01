@@ -11,7 +11,7 @@ import { NATIVE_PUBLISH_BUSY } from "../shared/native-publish.js";
 import { type SkillKeyBinding } from "../shared/skill-key-bindings.js";
 import { paintSkillKeyPlate, skillKeyPlateLayout } from "./skill-key-artwork.js";
 import { ensureGuildWarsFont } from "./appearance.js";
-import { betweenClientFrames } from "./client-frame.js";
+import { betweenClientFrames, nativeGraphicsCall } from "./client-frame.js";
 
 export type NativeHudItem = Readonly<{
   parent: number; child: number; width: number; height: number;
@@ -29,7 +29,8 @@ const CHANNELS = {cooldowns: {count: 8}, keys: {count: 8}, effects: {count: 64}}
 
 export function createNativeHudLayer(exports: WebAssembly.Exports, document: Document): NativeHudLayer {
   const memory = exports.memory, malloc = exports.malloc, free = exports.free;
-  const upload = exports.gwonmac_hud_atlas, publish = exports.gwonmac_hud_label, reset = exports.gwonmac_hud_reset;
+  const upload = nativeGraphicsCall(exports, "gwonmac_hud_atlas"), publish = nativeGraphicsCall(exports, "gwonmac_hud_label");
+  const reset = nativeGraphicsCall(exports, "gwonmac_hud_reset");
   const available = memory instanceof WebAssembly.Memory && typeof malloc === "function" && typeof free === "function"
     && typeof upload === "function" && typeof publish === "function" && typeof reset === "function";
   let canvas: HTMLCanvasElement | null = null;

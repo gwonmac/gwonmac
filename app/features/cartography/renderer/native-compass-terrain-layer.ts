@@ -16,7 +16,7 @@ import { CARTOGRAPHY_CELL_MAP_UNITS, cartographyCellAt } from "./cartography-gri
 import { GAME_UNITS_PER_MAP_UNIT } from "./map-projections.js";
 import { cartographyGridStyleFingerprint } from "./cartography-paint.js";
 import type { WalkableTerrainSurface } from "./walkable-terrain-surface.js";
-import { betweenClientFrames, clientFrameUnfinished } from "../../../renderer/client-frame.js";
+import { betweenClientFrames, clientFrameUnfinished, nativeGraphicsCall } from "../../../renderer/client-frame.js";
 import { copyPixelsToNative } from "../../../renderer/native-pixels.js";
 import { paintRoute, type RouteDrawing } from "./route-paint.js";
 
@@ -64,8 +64,8 @@ export function nativeCompassTerrainTile(input: Readonly<{
 export function createNativeCompassTerrainLayer(exports: WebAssembly.Exports, document: Document): NativeCompassTerrainLayer {
   const memory = exports.memory;
   const malloc = exports.malloc; const free = exports.free;
-  const publish = exports.gwonmac_compass_terrain_publish;
-  const withdraw = exports.gwonmac_compass_terrain_hide;
+  const publish = nativeGraphicsCall(exports, "gwonmac_compass_terrain_publish");
+  const withdraw = nativeGraphicsCall(exports, "gwonmac_compass_terrain_hide");
   const names = ["area", "serial", "updates", "uploads", "created", "destroyed", "size", "camera_x", "camera_y", "width", "height"] as const;
   const globals = names.map((name) => exports[`gwonmac_compass_terrain_${name}`]);
   if (!(memory instanceof WebAssembly.Memory) || typeof malloc !== "function" || typeof free !== "function"

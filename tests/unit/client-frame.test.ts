@@ -10,6 +10,7 @@ import { createNativeCompassRangesLayer } from "../../app/features/cartography/r
 import { createNativeCompassTerrainLayer } from "../../app/features/cartography/renderer/native-compass-terrain-layer.js";
 import { createNativeMapGraphicsLayer } from "../../app/features/cartography/renderer/native-map-graphics-layer.js";
 import { installClientExit, type ClientExitImports } from "../../app/renderer/client-exit.js";
+import { nativeGraphicsCall } from "../../app/renderer/client-frame.js";
 import { createNativeHudLayer } from "../../app/renderer/native-hud-layer.js";
 
 const settle = () => new Promise<void>((resolve) => { setImmediate(resolve); });
@@ -79,6 +80,17 @@ test("a HUD label withdrawn during a suspended client frame is withdrawn when th
   assert.deepEqual(calls, []);
   await last.finish();
   assert.deepEqual(calls, ["reset"]);
+});
+
+test("a native graphics call that did not wait answers busy inside a client frame", async () => {
+  let calls = 0;
+  const exports = { publish: () => { calls += 1; return 1; } };
+  const publish = nativeGraphicsCall(exports, "publish");
+  assert.equal(nativeGraphicsCall(exports, "missing"), null);
+  const frame = suspendedFrame();
+  assert.deepEqual([publish?.(1024, 8), calls], [2, 0]);
+  await frame.finish();
+  assert.deepEqual([publish?.(1024, 8), calls], [1, 1]);
 });
 
 test("map artwork changes only between client frames, and the next update publishes what was refused", async () => {

@@ -6,12 +6,13 @@ import { NATIVE_COMPASS_TERRAIN_HEADER_BYTES, NATIVE_COMPASS_TERRAIN_MAGIC,
   NATIVE_COMPASS_TERRAIN_MAX_SIZE, NATIVE_COMPASS_TERRAIN_WORLD_SPAN } from "../../../shared/native-compass-terrain.js";
 import type { MapPainterImage } from "./native-map-graphics-layer.js";
 import { NATIVE_PUBLISH_BUSY } from "../../../shared/native-publish.js";
-import { betweenClientFrames, clientFrameUnfinished } from "../../../renderer/client-frame.js";
+import { betweenClientFrames, clientFrameUnfinished, nativeGraphicsCall } from "../../../renderer/client-frame.js";
 import { copyPixelsToNative } from "../../../renderer/native-pixels.js";
 
 export function createNativeCompassRangesLayer(exports: WebAssembly.Exports, document: Document) {
   const memory = exports.memory; const malloc = exports.malloc; const free = exports.free;
-  const publish = exports.gwonmac_compass_ranges_publish; const hide = exports.gwonmac_compass_ranges_hide;
+  const publish = nativeGraphicsCall(exports, "gwonmac_compass_ranges_publish");
+  const hide = nativeGraphicsCall(exports, "gwonmac_compass_ranges_hide");
   const serial = exports.gwonmac_compass_ranges_serial;
   const nativeArea = exports.gwonmac_compass_ranges_area;
   const canvas = document.createElement("canvas");

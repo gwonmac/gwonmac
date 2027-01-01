@@ -12,6 +12,8 @@
  * still waited for it is dropped: its graphics are gone, while our animation frames go on.
  */
 
+import { NATIVE_PUBLISH_BUSY } from "../shared/native-publish.js";
+
 let unfinishedRuns = 0;
 let clientOver = () => false;
 const waiting = new Map<unknown, () => void>();
@@ -26,6 +28,17 @@ export function clientInstalled(over: () => boolean): void {
 /** True during a main-loop run, suspended time included, and for good once the client is over. */
 export function clientFrameUnfinished(): boolean {
   return unfinishedRuns > 0 || clientOver();
+}
+
+/**
+ * The one way to a native graphics export. During a client frame, or once the client is over,
+ * the call does not reach the client and answers busy, so a layer that forgets to wait cannot
+ * abort it. Null when this client has no such export.
+ */
+export function nativeGraphicsCall(exports: WebAssembly.Exports, name: string): ((...values: number[]) => unknown) | null {
+  const native = exports[name];
+  if (typeof native !== "function") return null;
+  return (...values) => clientFrameUnfinished() ? NATIVE_PUBLISH_BUSY : native(...values);
 }
 
 /**

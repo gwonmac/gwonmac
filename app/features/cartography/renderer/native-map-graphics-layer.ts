@@ -4,7 +4,7 @@
  * No native call runs inside a suspended client frame (client-frame.ts): a publish there would
  * run the client's pending draws from our call, which must not wait for a file as the client can.
  */
-import { betweenClientFrames, clientFrameUnfinished } from "../../../renderer/client-frame.js";
+import { betweenClientFrames, clientFrameUnfinished, nativeGraphicsCall } from "../../../renderer/client-frame.js";
 import { copyPixelsToNative } from "../../../renderer/native-pixels.js";
 import { disposeCartographyResources } from "./cartography-lifecycle.js";
 import { NATIVE_PUBLISH_BUSY } from "../../../shared/native-publish.js";
@@ -52,8 +52,8 @@ export function createNativeMapGraphicsLayer(exports: WebAssembly.Exports, docum
   const memory = exports.memory; const malloc = exports.malloc; const free = exports.free;
   const cartography = owned === CARTOGRAPHY_MAP_GRAPHICS_SURFACES;
   const surfaces = owned.map((name) => {
-    const publish = exports[`gwonmac_${name}_graphics_publish`];
-    const hide = exports[`gwonmac_${name}_graphics_hide`];
+    const publish = nativeGraphicsCall(exports, `gwonmac_${name}_graphics_publish`);
+    const hide = nativeGraphicsCall(exports, `gwonmac_${name}_graphics_hide`);
     const serial = exports[`gwonmac_${name}_graphics_serial`];
     if (typeof publish !== "function" || typeof hide !== "function" || !(serial instanceof WebAssembly.Global)) return null;
     return { name, publish, hide, serial, canvas: document.createElement("canvas"), version: "", nextSerial: 0,
