@@ -71,6 +71,7 @@ test("every relative ESM dependency reachable from a shipped entry point is pack
   assert.ok(closure.has("/build/client/certification/native-double-click.js"));
   assert.ok(closure.has("/build/client/certification/sound-decode-repair.js"));
   assert.ok(closure.has("/build/client/certification/key-label-repair.js"));
+  assert.ok(closure.has("/build/client/certification/shader-scale-repair.js"));
   assert.ok(
     packaged.has("/build/client/certification/local-client-verifier-process.js"),
     "the packaged utility verifier entry must ship beside its host",

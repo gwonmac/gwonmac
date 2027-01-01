@@ -538,6 +538,7 @@ function options(
     // The synthetic client has no decode task, so the repair has no proof.
     soundDecodeRepair: { cacheRoot: join(value.root, "sound-decode-repair"), verifyLocally: async () => null },
     keyLabelRepair: { cacheRoot: join(value.root, "key-label-repair"), verifyLocally: async () => null },
+    shaderScaleRepair: { cacheRoot: join(value.root, "shader-scale-repair"), verifyLocally: async () => null },
   };
 }
 
@@ -714,6 +715,7 @@ describe("client module preparation", () => {
       nativeDoubleClick: false,
       soundDecodeRepair: false,
       keyLabelRepair: false,
+      shaderScaleRepair: false,
       failure: null,
     });
     await Promise.all([

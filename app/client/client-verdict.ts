@@ -54,6 +54,10 @@ import {
   type KeyLabelRepairBuild,
 } from "./certification/key-label-repair.js";
 import {
+  isShaderScaleRepairBuild,
+  type ShaderScaleRepairBuild,
+} from "./certification/shader-scale-repair.js";
+import {
   discardClientVerdictRecord,
   readClientVerdictRecord,
   writeClientVerdictRecord,
@@ -72,6 +76,7 @@ export interface UntrustedPassResult {
   readonly nativeDoubleClick: readonly unknown[];
   readonly soundDecodeRepair: readonly unknown[];
   readonly keyLabelRepair: readonly unknown[];
+  readonly shaderScaleRepair: readonly unknown[];
 }
 
 /** Bounds a hostile or corrupt answer before anything iterates it. */
@@ -91,6 +96,7 @@ export function readPassResult(value: unknown): UntrustedPassResult | null {
     || !("nativeDoubleClick" in value) || !boundedArray(value.nativeDoubleClick)
     || !("soundDecodeRepair" in value) || !boundedArray(value.soundDecodeRepair)
     || !("keyLabelRepair" in value) || !boundedArray(value.keyLabelRepair)
+    || !("shaderScaleRepair" in value) || !boundedArray(value.shaderScaleRepair)
   ) return null;
   const launches: UntrustedPassResult["launches"][number][] = [];
   for (const launch of value.launches) {
@@ -125,6 +131,7 @@ export function readPassResult(value: unknown): UntrustedPassResult | null {
     nativeDoubleClick: value.nativeDoubleClick,
     soundDecodeRepair: value.soundDecodeRepair,
     keyLabelRepair: value.keyLabelRepair,
+    shaderScaleRepair: value.shaderScaleRepair,
   };
 }
 
@@ -144,6 +151,7 @@ export interface ClientVerdict {
   readonly nativeDoubleClick: (inputSha256: string) => NativeDoubleClickBuild | null;
   readonly soundDecodeRepair: (inputSha256: string) => SoundDecodeRepairBuild | null;
   readonly keyLabelRepair: (inputSha256: string) => KeyLabelRepairBuild | null;
+  readonly shaderScaleRepair: (inputSha256: string) => ShaderScaleRepairBuild | null;
   /**
    * True once a stage guard threw on this answer. The answer is malformed, so
    * the caller serves the official module with `check-failed` instead.
@@ -194,6 +202,7 @@ export function acceptLaunchVerdict(
       nativeDoubleClick: find(result.nativeDoubleClick, isDerivedNativeDoubleClickBuild),
       soundDecodeRepair: find(result.soundDecodeRepair, isSoundDecodeRepairBuild),
       keyLabelRepair: find(result.keyLabelRepair, isKeyLabelRepairBuild),
+      shaderScaleRepair: find(result.shaderScaleRepair, isShaderScaleRepairBuild),
       guardFailed: () => guardFailed,
     });
   } catch {

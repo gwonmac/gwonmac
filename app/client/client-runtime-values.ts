@@ -64,7 +64,8 @@ export function failedStageScope(stages: readonly ClientVerificationStage[]): St
     // The repairs report no feature, so their failure re-attributes nothing.
     upstream: stages.some((stage) =>
       stage !== "cartography" && stage !== "nativeDoubleClick"
-      && stage !== "soundDecodeRepair" && stage !== "keyLabelRepair"),
+      && stage !== "soundDecodeRepair" && stage !== "keyLabelRepair"
+      && stage !== "shaderScaleRepair"),
     cartography: stages.includes("cartography"),
     nativeDoubleClick: stages.includes("nativeDoubleClick"),
   };

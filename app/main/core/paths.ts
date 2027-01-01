@@ -64,6 +64,7 @@ export interface GamePaths {
   nativeDoubleClick: string;
   soundDecodeRepair: string;
   keyLabelRepair: string;
+  shaderScaleRepair: string;
   /** Derived-module caches of Core launches; see `launchCacheRoots`. */
   coreDerived: string;
   texturePacks: string;
@@ -113,6 +114,7 @@ export function gamePaths(userData: string): GamePaths {
     nativeDoubleClick: path.join(game, "double-click"),
     soundDecodeRepair: path.join(game, "sound-decode-repair"),
     keyLabelRepair: path.join(game, "key-label-repair"),
+    shaderScaleRepair: path.join(game, "shader-scale-repair"),
     coreDerived: path.join(game, "core"),
     texturePacks,
     texturePackSelection: path.join(texturePacks, "selection.json"),
@@ -192,6 +194,7 @@ export function launchCacheRoots(
   nativeDoubleClick: string;
   soundDecodeRepair: string;
   keyLabelRepair: string;
+  shaderScaleRepair: string;
 }> {
   if (launch === "tools") {
     return {
@@ -200,6 +203,7 @@ export function launchCacheRoots(
       nativeDoubleClick: paths.nativeDoubleClick,
       soundDecodeRepair: paths.soundDecodeRepair,
       keyLabelRepair: paths.keyLabelRepair,
+      shaderScaleRepair: paths.shaderScaleRepair,
     };
   }
   return {
@@ -208,6 +212,7 @@ export function launchCacheRoots(
     nativeDoubleClick: path.join(paths.coreDerived, "double-click"),
     soundDecodeRepair: path.join(paths.coreDerived, "sound-decode-repair"),
     keyLabelRepair: path.join(paths.coreDerived, "key-label-repair"),
+    shaderScaleRepair: path.join(paths.coreDerived, "shader-scale-repair"),
   };
 }
 

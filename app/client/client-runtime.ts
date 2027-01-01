@@ -328,7 +328,7 @@ export class ClientRuntime {
         wasmPath: officialWasm,
         jsPath: officialJs,
         compatibility: null,
-        transforms: { templateSave: false, cartography: false, nativeDoubleClick: false, soundDecodeRepair: false, keyLabelRepair: false },
+        transforms: { templateSave: false, cartography: false, nativeDoubleClick: false, soundDecodeRepair: false, keyLabelRepair: false, shaderScaleRepair: false },
         enhancementVerification: {
           requestedProfile: enhancementCapabilityProfile(this.options.enhancementCapabilities),
           effectiveProfile: null,
@@ -429,6 +429,10 @@ export class ClientRuntime {
           cacheRoot: roots.keyLabelRepair,
           verifyLocally: lookup(verdict?.keyLabelRepair),
         },
+        shaderScaleRepair: {
+          cacheRoot: roots.shaderScaleRepair,
+          verifyLocally: lookup(verdict?.shaderScaleRepair),
+        },
       }, lookup(verdict?.nativeDoubleClick));
     };
     let verdict: ClientVerdict | null = obtained?.verdict ?? null;
@@ -527,6 +531,12 @@ export class ClientRuntime {
         code: errorCode(prepared.failure.error),
       });
     }
+    gauge("wasm.shaderScaleRepair", prepared.shaderScaleRepair);
+    if (prepared.failure?.stage === "shader-scale-repair") {
+      logEvent({ k: "wasm.shaderScaleRepairPrepareFailed",
+        code: errorCode(prepared.failure.error),
+      });
+    }
     if (prepared.cartography.status === "unavailable") {
       logEvent({
         k: "wasm.cartographyPrepareFailed",
@@ -566,6 +576,7 @@ export class ClientRuntime {
         nativeDoubleClick: prepared.nativeDoubleClick,
         soundDecodeRepair: prepared.soundDecodeRepair,
         keyLabelRepair: prepared.keyLabelRepair,
+        shaderScaleRepair: prepared.shaderScaleRepair,
       },
       enhancementVerification: {
         requestedProfile: enhancementCapabilityProfile(requested),

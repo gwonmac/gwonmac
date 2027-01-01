@@ -100,6 +100,7 @@ test("a proved real client is served from its signed record with no pass", {
       nativeDoubleClickCacheRoot: join(caches, "double-click"),
       soundDecodeRepair: { cacheRoot: join(caches, "sound-decode-repair"), verifyLocally: lookup(verdict.soundDecodeRepair) },
       keyLabelRepair: { cacheRoot: join(caches, "key-label-repair"), verifyLocally: lookup(verdict.keyLabelRepair) },
+      shaderScaleRepair: { cacheRoot: join(caches, "shader-scale-repair"), verifyLocally: lookup(verdict.shaderScaleRepair) },
     }, lookup(verdict.nativeDoubleClick));
   };
   const served = (module: Awaited<ReturnType<typeof prepare>>) => ({
@@ -109,6 +110,7 @@ test("a proved real client is served from its signed record with no pass", {
     nativeDoubleClick: module.nativeDoubleClick,
     soundDecodeRepair: module.soundDecodeRepair,
     keyLabelRepair: module.keyLabelRepair,
+    shaderScaleRepair: module.shaderScaleRepair,
     friendObserver: module.friendObserver.status,
     cartography: module.cartography.status,
   });
@@ -142,6 +144,7 @@ test("a proved real client is served from its signed record with no pass", {
     assert.equal(fromPass.cartography, "active");
     assert.equal(fromPass.soundDecodeRepair, true);
     assert.equal(fromPass.keyLabelRepair, true);
+    assert.equal(fromPass.shaderScaleRepair, true);
     assert.deepEqual(fromRecord, fromPass);
   } finally {
     await rm(root, { recursive: true, force: true });

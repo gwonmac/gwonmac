@@ -137,7 +137,7 @@ verified official module
   -> certified file-compatibility transform
   -> optional certified Core and Tools transform
   -> certified late stages: friend observer, Cartography, native double-click,
-     sound decode repair, key label repair
+     sound decode repair, key label repair, shader scale repair
   -> selected module for this session
 ```
 
@@ -164,9 +164,9 @@ Each official client generation is proved once, in one verifier pass. One
 isolated utility process reads the official WASM once, checks its hash, and
 walks the whole derived chain for every release launch profile (Core and
 Tools): template, Enhancement, friends, Cartography, native double-click, the
-sound decode repair and the key label repair, each stage on the previous stage's output. It reports
-the launch that is starting first, so Play waits only for that chain. The
-process writes nothing. Known hashes take the same structural path as unknown hashes.
+sound decode repair, the key label repair and the shader scale repair, each
+stage on the previous stage's output. It reports the launch that is starting
+first, so Play waits only for that chain. The process writes nothing. Known hashes take the same structural path as unknown hashes.
 
 Play waits at most 120 s for the requested report. When that runs out, this
 launch serves the official module with `check-failed`, but the pass is not
@@ -289,7 +289,7 @@ The official client labels every letter and digit key as the next one. Its
 key-name function asks the web platform layer for a key's character, and that
 layer answers `key + 1`.
 
-`app/client/certification/key-label-repair.ts` is the last certified stage, for
+`app/client/certification/key-label-repair.ts` is a certified stage for
 Core and Tools launches alike. It makes the answer the key itself for a letter
 or digit and zero for any other key, which selects the client's own localized
 name. The stage proves the key-name function by its relocation-aware
@@ -297,6 +297,25 @@ fingerprint, the exact `key + 1` body behind its one call, that nothing else
 uses that body, and the numbering in the input table. Key input never passes
 through it. The stage reports no player feature; diagnostics carry
 `transforms.keyLabelRepair` and the `wasm.keyLabelRepair` gauge.
+
+## Shader scale repair
+
+The client translates its Direct3D 9 pixel shaders to GLSL. An instruction can
+scale its result (`_x2`, `_x4`, `_d2`) and then limit it to 0..1 (`_sat`). The
+official client always writes `* 2.0`, whatever the scale, and drops the limit
+from every scaled instruction. Materials with `_x4` are half as bright as on
+Windows.
+
+`app/client/certification/shader-scale-repair.ts` is the last certified stage,
+for Core and Tools launches alike. The correct factor is already passed to the
+line format, so the repair makes the format use it, and writes the limit after
+the scale. The stage proves the instruction parser and the line writer by their
+relocation-aware fingerprints, and that the writer is the format's one user. It
+reports no player feature; diagnostics carry `transforms.shaderScaleRepair` and
+the `wasm.shaderScaleRepair` gauge.
+
+The shader guard and this repair belong together: the limit alone would darken
+materials that the wrong scale already makes too dark.
 
 ## Effective feature status
 

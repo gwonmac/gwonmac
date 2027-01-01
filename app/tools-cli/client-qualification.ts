@@ -43,6 +43,9 @@ import {
   deriveKeyLabelRepairStage,
 } from "../client/certification/key-label-repair.js";
 import {
+  deriveShaderScaleRepairStage,
+} from "../client/certification/shader-scale-repair.js";
+import {
   ENHANCEMENT_CAPABILITY_FIELDS,
   ENHANCEMENT_CAPABILITY_PRESETS,
   enhancementCapabilityProfile,
@@ -229,7 +232,7 @@ export function cartographyReport(
 /**
  * The production chain for each release profile, exactly as a launch serves
  * it: template, Enhancement, Friends, Cartography (Tools only), double-click,
- * and the sound decode and key label repairs, then a corrupted final derivative that the cache must reproduce.
+ * and the sound decode, key label and shader scale repairs, then a corrupted final derivative that the cache must reproduce.
  */
 async function shippedChainReport(
   wasmPath: string,
@@ -275,6 +278,11 @@ async function shippedChainReport(
         verifyLocally: async ({ wasmPath: input, inputSha256 }) =>
           deriveKeyLabelRepairStage(await fromFile(input, inputSha256))?.build ?? null,
       },
+      shaderScaleRepair: {
+        cacheRoot: join(cacheRoot, "shader-scale-repair"),
+        verifyLocally: async ({ wasmPath: input, inputSha256 }) =>
+          deriveShaderScaleRepairStage(await fromFile(input, inputSha256))?.build ?? null,
+      },
     }, async ({ wasmPath: input, inputSha256 }) =>
       deriveNativeDoubleClickBuild(await fromFile(input, inputSha256)));
     try {
@@ -288,6 +296,7 @@ async function shippedChainReport(
           || !prepared.nativeDoubleClick
           || !prepared.soundDecodeRepair
           || !prepared.keyLabelRepair
+          || !prepared.shaderScaleRepair
           || sha256(await readFile(prepared.wasmPath)) !== prepared.wasmSha256
         ) throw new Error(`the ${launch} launch did not serve its complete chain`);
         return prepared;

@@ -483,6 +483,7 @@ export type ClientTransforms = Readonly<{
   nativeDoubleClick: boolean;
   soundDecodeRepair: boolean;
   keyLabelRepair: boolean;
+  shaderScaleRepair: boolean;
 }>;
 
 export type RuntimeEnhancementFeatureVerdict = Readonly<{
@@ -502,6 +503,7 @@ export type RuntimeEnhancementVerification = Readonly<{
     | "native-double-click"
     | "sound-decode-repair"
     | "key-label-repair"
+    | "shader-scale-repair"
     | null;
   featureVerdicts: Readonly<Record<
     EnhancementCapability,

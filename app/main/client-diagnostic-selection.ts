@@ -22,6 +22,6 @@ export function selectOfficialDiagnosticClient(options: Readonly<{
     wasmPath: clientArtifactPath(options.paths.artifacts, "Gw.jspi.wasm"),
     jsPath: clientArtifactPath(options.paths.artifacts, "Gw.jspi.js"),
     compatibility: null,
-    transforms: { templateSave: false, cartography: false, nativeDoubleClick: false, soundDecodeRepair: false, keyLabelRepair: false },
+    transforms: { templateSave: false, cartography: false, nativeDoubleClick: false, soundDecodeRepair: false, keyLabelRepair: false, shaderScaleRepair: false },
   };
 }

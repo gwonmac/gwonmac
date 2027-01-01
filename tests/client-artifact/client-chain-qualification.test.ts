@@ -13,6 +13,7 @@ import {
 import { wasmEvidence, functionBodySha256 } from "../../app/client/certification/wasm-evidence.js";
 import { deriveSoundDecodeRepairStage } from "../../app/client/certification/sound-decode-repair.js";
 import { deriveKeyLabelRepairStage } from "../../app/client/certification/key-label-repair.js";
+import { deriveShaderScaleRepairStage } from "../../app/client/certification/shader-scale-repair.js";
 import { transformEnhancementWasm } from
   "../../app/client/certification/enhancement-transform.js";
 import { deriveFriendObserverCertificate } from
@@ -142,6 +143,14 @@ test("every shipped runtime profile reproduces the real client chain", {
           return deriveKeyLabelRepairStage(input)?.build ?? null;
         },
       },
+      shaderScaleRepair: {
+        cacheRoot: join(cacheRoot, "shader-scale-repair"),
+        verifyLocally: async ({ wasmPath, inputSha256 }) => {
+          const input = new Uint8Array(await readFile(wasmPath));
+          assert.equal(sha256(input), inputSha256);
+          return deriveShaderScaleRepairStage(input)?.build ?? null;
+        },
+      },
     }, async ({ wasmPath, inputSha256 }) => {
       const input = new Uint8Array(await readFile(wasmPath));
       assert.equal(sha256(input), inputSha256);
@@ -158,6 +167,7 @@ test("every shipped runtime profile reproduces the real client chain", {
       assert.equal(prepared.nativeDoubleClick, true);
       assert.equal(prepared.soundDecodeRepair, true, `the ${launch} launch must serve the sound decode repair`);
       assert.equal(prepared.keyLabelRepair, true, `the ${launch} launch must serve the key label repair`);
+      assert.equal(prepared.shaderScaleRepair, true, `the ${launch} launch must serve the shader scale repair`);
       assert.deepEqual(prepared.effectiveCapabilities, capabilities);
       assert.equal(sha256(await readFile(prepared.wasmPath)), prepared.wasmSha256);
 
@@ -170,6 +180,7 @@ test("every shipped runtime profile reproduces the real client chain", {
       assert.equal(rebuilt.nativeDoubleClick, true);
       assert.equal(rebuilt.soundDecodeRepair, true);
       assert.equal(rebuilt.keyLabelRepair, true);
+      assert.equal(rebuilt.shaderScaleRepair, true);
       assert.equal(rebuilt.wasmSha256, prepared.wasmSha256);
       assert.equal(sha256(await readFile(rebuilt.wasmPath)), rebuilt.wasmSha256);
       if (capabilities.travelAction) {

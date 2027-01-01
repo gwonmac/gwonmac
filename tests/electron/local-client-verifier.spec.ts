@@ -76,6 +76,7 @@ test("proves an unknown exact build in one isolated pass", { tag: "@journey" }, 
         nativeDoubleClick: [],
         soundDecodeRepair: [],
         keyLabelRepair: [],
+        shaderScaleRepair: [],
       },
     });
 

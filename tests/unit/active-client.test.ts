@@ -50,6 +50,7 @@ function generation(wasmPath: string, size: number): ClientGeneration {
       nativeDoubleClick: supported,
       soundDecodeRepair: supported,
       keyLabelRepair: supported,
+      shaderScaleRepair: supported,
     },
     enhancementVerification: {
       requestedProfile: supported ? "features-7ff" : "features-001",

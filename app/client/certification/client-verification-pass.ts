@@ -76,12 +76,20 @@ import {
   KEY_LABEL_REPAIR_TRANSFORM_ABI,
   type KeyLabelRepairBuild,
 } from "./key-label-repair.js";
+import {
+  deriveShaderScaleRepairStage,
+  isShaderScaleRepairBuild,
+  rewriteWithBuild as rewriteShaderScaleRepair,
+  shaderScaleRepairOutputSha256,
+  SHADER_SCALE_REPAIR_TRANSFORM_ABI,
+  type ShaderScaleRepairBuild,
+} from "./shader-scale-repair.js";
 
 /**
  * Bumped whenever the shape of a pass result changes, so a stored record from
  * an older shape is a key mismatch instead of a parse question.
  */
-export const CLIENT_VERIFICATION_PASS_ABI = 5;
+export const CLIENT_VERIFICATION_PASS_ABI = 6;
 
 /**
  * The ABI of every stage a pass proves. A stored pass made under any other
@@ -96,6 +104,7 @@ export const CLIENT_VERIFICATION_STAGE_ABIS = Object.freeze({
   nativeDoubleClick: NATIVE_DOUBLE_CLICK_TRANSFORM_ABI,
   soundDecodeRepair: SOUND_DECODE_REPAIR_TRANSFORM_ABI,
   keyLabelRepair: KEY_LABEL_REPAIR_TRANSFORM_ABI,
+  shaderScaleRepair: SHADER_SCALE_REPAIR_TRANSFORM_ABI,
 });
 
 /** One module chain a launch can select. */
@@ -116,6 +125,7 @@ export const CLIENT_VERIFICATION_STAGES = [
   "nativeDoubleClick",
   "soundDecodeRepair",
   "keyLabelRepair",
+  "shaderScaleRepair",
 ] as const;
 
 export type ClientVerificationStage = (typeof CLIENT_VERIFICATION_STAGES)[number];
@@ -175,6 +185,7 @@ export interface ClientVerificationPassResult {
   readonly nativeDoubleClick: readonly NativeDoubleClickBuild[];
   readonly soundDecodeRepair: readonly SoundDecodeRepairBuild[];
   readonly keyLabelRepair: readonly KeyLabelRepairBuild[];
+  readonly shaderScaleRepair: readonly ShaderScaleRepairBuild[];
 }
 
 export function sameLaunch(
@@ -212,6 +223,7 @@ export async function runClientVerificationPass(
   const nativeDoubleClick: NativeDoubleClickBuild[] = [];
   const soundDecodeRepair: SoundDecodeRepairBuild[] = [];
   const keyLabelRepair: KeyLabelRepairBuild[] = [];
+  const shaderScaleRepair: ShaderScaleRepairBuild[] = [];
   // Every launch starts from the same template output; derive it once.
   const templateOutputs = new Map<string, Uint8Array | null>();
 
@@ -222,6 +234,7 @@ export async function runClientVerificationPass(
     nativeDoubleClick: Object.freeze([...nativeDoubleClick]),
     soundDecodeRepair: Object.freeze([...soundDecodeRepair]),
     keyLabelRepair: Object.freeze([...keyLabelRepair]),
+    shaderScaleRepair: Object.freeze([...shaderScaleRepair]),
   });
   const report = async (complete: boolean) => {
     onLaunch(snapshot(), complete);
@@ -361,6 +374,19 @@ export async function runClientVerificationPass(
     if (labels && isKeyLabelRepairBuild(labels.build, inputSha256)) {
       remember(keyLabelRepair, labels.build, inputSha256, isKeyLabelRepairBuild);
       advance(labels.output, keyLabelRepairOutputSha256(labels.build, inputSha256));
+    }
+
+    const knownScale = provedFor(shaderScaleRepair, inputSha256, isShaderScaleRepairBuild);
+    const scaleInput = bytes;
+    const scale = knownScale
+      ? {
+          build: knownScale,
+          output: attempt("shaderScaleRepair", () => rewriteShaderScaleRepair(scaleInput, knownScale)),
+        }
+      : attempt("shaderScaleRepair", () => deriveShaderScaleRepairStage(scaleInput));
+    if (scale && isShaderScaleRepairBuild(scale.build, inputSha256)) {
+      remember(shaderScaleRepair, scale.build, inputSha256, isShaderScaleRepairBuild);
+      advance(scale.output, shaderScaleRepairOutputSha256(scale.build, inputSha256));
     }
 
     launchResults.push(Object.freeze({
