@@ -356,7 +356,7 @@ const TOGGLE_ONLY: { [Target in ToolLinkTarget]: (toggle: ToolLink["toggle"]) =>
   characterSwitch: (toggle) => ({ toggle }),
   resign: (toggle) => ({ toggle }),
   tradeChat: (toggle) => ({ toggle, search: () => "unavailable", marketRates: () => "unavailable", traderQuotes: () => "unavailable" }),
-  travel: (toggle) => ({ toggle, friendTripBlocked: () => "unavailable", toFriend: () => "unavailable", showProgress: () => "unavailable" }),
+  travel: (toggle) => ({ toggle, friendTripBlocked: () => "unavailable", toFriend: () => "unavailable", toOutpost: () => "unavailable", showProgress: () => "unavailable" }),
   whispers: (toggle) => ({ toggle, open: () => "unavailable", people: () => "unavailable" }),
   xunlaiStorage: (toggle) => ({ toggle }),
 };

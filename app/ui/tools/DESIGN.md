@@ -104,28 +104,22 @@ tracking behavior belong in
 [`docs/elite-skills.md`](../../../docs/elite-skills.md).
 
 - Anchor the trigger and planner inside the world map's upper-right corner.
-  Keep the planner compact (356px, capped by viewport width) and within the
-  available map height. Search and filters precede flat skill rows; opening a
-  skill replaces the list with details and capture locations.
-- At short viewport heights (700px or less), scroll the whole planner so
-  errors, search, results, and footer remain reachable. At taller heights,
-  results and details scroll inside the panel. Hide pointer previews at
-  narrow widths (650px or less).
-- Keep each known position as an individual skill icon (28px). Do not combine
-  nearby markers into numbers or add an intermediate group view.
-  Distinguish the active boss with an accent outline and text label; a target
-  outside the view uses a dashed edge marker and an explicit label.
-- Hover or keyboard focus previews a skill; activation opens persistent
-  details. Keep previews non-interactive. Search and selection are immediate.
-- Keep **Back to skills** and **Close** in a sticky header, including short
-  windows. Returning to skills preserves search and filters.
-- Keyboard opening moves focus to search or the detail Back control. Back
-  restores the result row when available, and closing returns focus to the
-  map trigger or tracker control. Buttons use the shared bright two-pixel
-  focus outline, separate from the active marker's accent outline.
-- Place the compact mission tracker inside the mission map's upper-left
-  corner. Keep its target, status, and manage action together. Empty map
-  space remains outside the overlay's pointer hit area.
+  Keep the planner compact (348px, capped by viewport width), 80% of the window
+  high, and inside the map, so the map's own controls stay free.
+- Two tabs hold the two jobs: **Find skills** and **My list**. Lists read
+  continent, area, skill. A row shows the skill, its boss, and only the facts
+  that change the plan; amber marks what could stop a capture.
+- Opening a skill covers the list. The list keeps its search and scroll
+  position, and **Back to list** returns to the same row.
+- The first stop of My list is the one raised box and holds the one primary
+  action. Other trips are quiet links at the end of their area line.
+- Combine markers that would cover each other into one with a number. It opens
+  the list of its skills. A target outside the view uses an edge marker.
+- Pointer tooltips name what is under the pointer and never take it.
+- Keyboard opening moves focus to search or the detail's back control, and
+  closing returns focus to the trigger.
+- The Mission Map has no planner controls: a small list beside the map names
+  the bosses still needed here and takes no pointer input.
 
 ### Control states
 

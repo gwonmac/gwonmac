@@ -7,7 +7,14 @@ See [third-party notices](../THIRD-PARTY-NOTICES.md#elite-capture-locations).
 
 ## Data and tracking
 
-Rebuild the list with `python3 scripts/import-elite-locations.py <Toolbox checkout>`.
+Foo's reviewed captures (Guild Wars Today) improve that list: where the bosses
+stand, the easiest way to 300 of the 302 skills, the outpost it starts from, and
+the length of the walk. Toolbox still decides which boss has which skill.
+
+Rebuild the list with `python3 scripts/import-elite-locations.py <Toolbox checkout>`,
+then `node --import ./scripts/ts-hook.mjs scripts/import-elite-captures.ts <foogw.github.io checkout>`.
+The second step keeps every location id, because saved lists hold them. It
+leaves underground maps alone: his coordinates there are not world-map units.
 The importer accepts only the reviewed location and enum source hashes. Review the geographic
 section boundaries before accepting another revision. Location coordinates
 are world-map units. Empty coordinates mean no usable boss position; they
@@ -16,13 +23,12 @@ must never become a marker at zero or an invented entrance.
 Main stores `elite-tracking.json` beside each account profile's build library.
 The existing privacy-safe character key separates characters. Named actions
 are validated and serialized before an atomic save. Concurrent actions merge
-against current disk state. Tracking records skill IDs, one active boss, and
-each character’s planner preferences.
-Preferences include search, profession selection, region, learned status, the
-All matches or Hunt list view, explicit skill focus, panel height, and the
-expanded panel choice.
-Older files that still contain the retired per-character `missionMap` switch
-load normally and drop it on their next save.
+against current disk state. Tracking records the skills on My list, at most one
+chosen boss for each of them, and each character's planner preferences: the
+class selection, the learned choice, the open tab, and whether the planner was
+open. Search is never saved. Released files with one active boss, older
+preferences or the retired `missionMap` switch load normally and are rewritten
+on their next save ([migrations](migrations.md)).
 An absent preferences object uses defaults without discarding an existing plan.
 Tracking does not record learned skills, routes,
 character names, or account unlocks. Corrupt documents are quarantined.
@@ -30,6 +36,9 @@ character names, or account unlocks. Corrupt documents are quarantined.
 A skill is learned only when the current character's live observation says so.
 An absent observation or an ID outside its observed range means unknown.
 Account unlocks never imply that the current character learned a skill.
+The party observation that carries it is dropped when the character or map
+changes and then read again at once: the kernel publishes only changes, so
+waiting for the next one could leave learned skills unknown for the session.
 
 ## Settings
 
@@ -41,92 +50,82 @@ opens its Feature page.
 - Its switch (`eliteSkillsEnabled`, on by default) adds the planner and its
   markers. Turning it off removes both without affecting the other map
   Features.
-- **Mission Map markers** (`eliteMissionMapMarkers`) chooses what the Mission
-  Map shows while you play: **Hunt list** (default), **All planner matches**, or
-  **Off**. Both marker modes include the target, even when planner filters
-  would hide it.
+- **Mission Map markers** (`eliteMissionMapMarkers`, on by default) shows the
+  bosses of the current area that still have a skill for this character.
 
-The planner footer has the same Mission Map choice.
+## The way to a skill
 
-## Hunt list and target
+`app/shared/elite-planner.ts` decides where to capture a skill. Foo's reviewed
+captures come first: the walk is measured from his outpost and shown in minutes
+at normal speed, without the fights. When the character has not unlocked that
+outpost, or the boss has no reviewed capture, the planner uses the straight line
+from the nearest unlocked outpost on the continent, shows no time, and names the
+easier start. The effort that orders bosses is the walk plus a charge when the boss's note says that it needs a quest, a
+mission or a dungeon level, or is not always there. A boss in the current area
+comes first. A boss whose skill cannot be captured comes last. The easiest boss
+is the suggestion until the player picks another.
 
-The **Hunt list** holds the elite skills this character wants to capture. The
-star on each skill adds or removes it. A captured skill stays on the list with
-a ✓ as progress, and **Remove captured from Hunt list** clears them in one step.
-The list and its progress ("1/3") are kept per character.
+Outposts come from the game's own area table and the character's unlocked maps
+(`unlockedOutposts` in `app/shared/game-progress.ts`). Without that observation
+the planner names no outpost and offers no trip. A mission starts in its own
+outpost. **Travel** uses Travel's `toOutpost` link, so Travel keeps its own
+checks and its question before leaving an explorable area.
 
-The **target** is the boss to capture next. Players do not have to choose it.
-The next uncaptured Hunt list boss with a known position is chosen
-automatically: this area first, then this region, then list order. **Set target**
-overrides that choice until its skill is captured; **Use automatic target**
-returns to the automatic choice. Setting a target on a skill that is not on the
-Hunt list adds it and says so. A learned skill cannot become the target.
+## Planner
 
-A capture notice appears only when a Hunt list skill that was open in the last
-observation becomes learned for the same loaded character. Loading a plan,
-switching characters, or adding a learned skill never shows one. The notice
-names the next target. **Remove captured from Hunt list** saves in one change.
+Open the native World Map. **Elite skills** in its upper-right corner opens the
+planner, which has two tabs.
 
-## Map planner
+**Find skills** lists the skills of the chosen classes by continent, area and
+walk. The class button follows the observed professions until the player picks
+classes. **Not learned** (default), **Learned** and **All** use this character's
+learned skills; without that observation every skill is shown, and the planner
+says why. Search ignores both choices, accents and apostrophes, and matches
+skill, attribute, boss and area.
 
-Open the native world map. The compact control in its upper-right corner opens
-the planner (◆) and switches the World Map between **Hunt** and **All** matches,
-with progress and match counts. The Mission Map has no planner controls. The
-planner's default height is 80% of the screen, limited to the available map
-space. Drag the bottom grip to change its height, or focus the grip and use
-Up/Down (Shift takes larger steps). Height is saved for each character.
+**My list** holds the skills this character wants, as numbered stops: the
+current area, then the current continent, then the shortest walk. A learned
+skill is hidden from the list but stays in the file, so a wrong read never costs
+the player their list. The notice that a skill was learned appears only when the
+learned skills of the same loaded character kept everything and gained one to
+three skills, one of them on the list. Loading, a character switch and a late
+read of the previous character therefore never announce one.
 
-The top of the planner switches between **All matches** and **Hunt list**.
-Filters apply only to All matches; the Hunt list never loses a skill to a
-filter. Each filter has one control:
-
-- **Search** matches skill, boss, and area names.
-- The ten **class** buttons toggle freely; **Mine** follows the observed primary
-  and secondary professions and **All** clears the class filter. Without live
-  professions, Mine shows no results and asks for a manual choice.
-- **Not learned** (default), **Learned**, or **Any** uses this character's
-  learned skills. Without a learned observation every skill is shown.
-- **Region** narrows to one campaign region.
-
-The result count offers **Clear filters** whenever filters differ from the
-defaults. Rows show **Target**, **✓ Captured**, and **In this area** tags.
-
-Hover or focus a skill for a preview. Click a result to expand its details in
-place; only one result expands at a time. The details list every capture
-location, target first, with **Set target** and boss wiki links. Inspection
-never changes map filters. **Show only this skill** explicitly focuses both maps;
-**Clear skill focus** exits it and brings back the saved filters, which focus
-never changes. The Builds skill inspector opens the same details through **Find
-capture locations**: a Hunt list skill opens in the Hunt list, and any other
-skill opens as a focus. Both interfaces read descriptions,
-mechanics, and skill artwork from the installed client.
+A skill opens over the list with its description, its boss, what to know first,
+the trip, and its other bosses. Choosing another boss for a listed skill saves
+that choice. The Build Library's **Find capture locations** opens the same view,
+with or without the World Map. Esc goes back one step at a time: class list,
+skill, shared marker, search, then the planner.
+Descriptions, mechanics, and skill artwork come from the installed client.
 The shared detail component follows the game's own skill description: the
-skill type ("Elite Axe Attack"), costs in the game's order (adrenaline in
-strikes, energy, overcast, sacrifice, activation, recharge), quarter seconds as
+skill type ("Elite Axe Attack"), costs in the game's order, quarter seconds as
 fractions, and attribute-scaled values highlighted. With an observed attribute
 rank, the value for that rank replaces the `10...45` range, which stays in the
 tooltip. Aftercast appears only when it differs from the usual ¾ second. Cost
 and timing icons are locally bundled Tango-style artwork with accessible labels.
 See [icon attribution](../THIRD-PARTY-NOTICES.md#guild-wars-wiki-stat-icons).
 
-Search and visibility survive restart. Opening the native world map restores the
-saved panel choice; closing a native map never overwrites that choice.
-No panel opens automatically during login or gameplay without a world map.
+Opening the World Map restores the saved open choice; closing a native map
+never overwrites it. No panel opens by itself without a World Map.
 
 ## Map markers
 
-The World Map shows the Hunt list or all matches, always with the target. The
-Mission Map shows the chosen Mission Map markers for the current map ID. Markers
-are skill icons without the client's built-in four-pixel rim. A gold frame marks
-Hunt list skills; a heavier gold frame marks the target. Other matches are
-smaller. Captured skills dim and carry a ✓. Markers grow with the game's own
-map zoom, up to 1.8 times their size fully zoomed in. On the Mission Map, a
-boss with several possible spawn positions shows "1/4", "2/4", … on each
-position. The World Map shows those labels for the hovered boss and the target.
-Dotted links join the possible positions of the hovered boss and the target
-along the shortest paths. Different
-skills keep their own icons. Touching copies of the same skill in the same map
-area share one marker; distant positions remain separate.
+The World Map shows one marker for each skill of the open tab, at its suggested
+boss. An opened skill shows all its bosses and every spawn position. The Mission
+Map shows the unlearned skills of the current area that are on My list or belong
+to the character's classes, whatever the planner filters say, with a short list
+of them beside the map.
+
+Markers are skill icons without the client's built-in four-pixel rim. A gold
+frame marks My list; a heavier one marks the target, which is the opened boss or
+the first stop. Learned skills dim and carry a ✓. Markers grow with the game's
+own map zoom, up to 1.8 times. Markers that would cover each other become one
+with the number of its skills; the target keeps its place. Groups form in map
+units at the stepped zoom, so a pan never changes them and the drawn marker and
+its click target always hold the same bosses. A boss with several possible
+positions shows "1/4", "2/4", … on the Mission Map, and on the World Map while
+it is hovered or the target. Dotted links join those positions. A boss that walks
+a loop has one marker, and dots show the loop while it is hovered or the target.
 
 Markers draw inside the native map draw event, after Cartography. Game panels,
 tooltips, map fades, and map clipping cover them exactly like the map's own
@@ -134,27 +133,16 @@ icons. Each distinct marker look is painted once into an atlas at the game's
 framebuffer resolution. Each marker and each link dot is one native world
 rectangle that samples the atlas, so markers stay sharp at every zoom. A pan
 changes nothing. A zoom step moves the rectangles and sends the unchanged atlas
-again from a cached copy. Only a changed look paints the atlas again. A target outside the map view moves to the map edge with an
-arrow toward its position.
+again from a cached copy. Only a changed look paints the atlas again. A target
+outside the map view moves to the map edge with an arrow toward its position.
 
 Guild Wars keeps receiving every pointer move. The host asks the game which
 frame is under the pointer. A marker responds only when that frame is its map or
-one of the map's children, so a panel over a marker keeps the pointer. Hover a
-marker to see its preview; when positions overlap, the preview offers each
-distinct skill once. Hover previews stay available
-while the pointer crosses onto them. They fit within the viewport and scroll for
-long descriptions.
-
-The preview shows the boss, the area ("in this area"), how many positions the
-boss can spawn at, encounter notes, and the Hunt list status. Click a marker to
-pin a small card with **Set target**, **☆ Hunt**, and **Planner**. Press Esc or
-click elsewhere to close the card, even while the game keeps keyboard focus.
-With the planner open, a click opens that skill's details instead. Only a left
-press on a marker is taken from the game; right-drag panning and all other
-presses reach the map.
-Closing either native map removes its preview immediately, with no exit animation.
-Map markers are pointer targets only; the planner list is the keyboard path to
-the same details and actions.
+one of the map's children, so a panel over a marker keeps the pointer. Hovering
+shows a short tooltip. A click opens the skill, or the list of skills that share
+the marker. Only a left press on a marker is taken from the game; right-drag
+panning and all other presses reach the map. Map markers are pointer targets
+only; the planner lists are the keyboard path to the same details.
 
 Both maps require matching certified frame generations, a valid world
 anchor, and a current area that belongs to the campaign world map. Unsupported
@@ -180,8 +168,10 @@ native textures, reuse during pan, and edge withdrawal.
 `tests/client-artifact/native-map-graphics.test.ts` executes the Elite surfaces,
 their draw order after Cartography, and the bounded map pointer answer against
 the real client. Tools component tests cover searching, tracking, character
-changes, learned status, Mission Map modes, marker activation, pointer claiming,
-failure recovery, and marker placement.
+changes, learned status, captures, trips, Mission Map markers, marker activation,
+pointer claiming, failure recovery, and marker placement.
+`tests/unit/elite-planner.test.ts` covers the suggested boss and the order of stops.
+`tests/unit/companion-observer-pollers.test.ts` guards the reread after a map change.
 
 Run `pnpm --filter @gwonmac/tools-ui dev`, then open `/?elites` for an offline interaction fixture.
 It uses six illustrative skill records and synthetic map frames. A plain canvas
@@ -189,6 +179,7 @@ uses the same marker painter and pointer rules. Add `&fullCatalogue` to exercise
 a full-length list with synthetic skill names. It does not prove native
 alignment, panel coverage, game input, or capture behavior. Live game QA must
 check a known boss on both maps, a game panel dragged over a marker, native
-pan/zoom, an area transition, character switching, each Mission Map mode, and
-Elite Skill Planner off/on. Keep the standard live cartography checks
+pan/zoom, an area transition, character switching, the learned choice after
+entering a map, a trip to the named outpost, a capture, a numbered marker,
+Mission Map markers off/on, and Elite Skill Planner off/on. Keep the standard live cartography checks
 as the owner of native projection certification.

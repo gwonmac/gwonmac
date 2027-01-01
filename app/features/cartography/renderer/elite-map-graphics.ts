@@ -8,7 +8,7 @@
  */
 import { ELITE_MAP_GRAPHICS_SURFACES, NATIVE_MAP_GRAPHICS_MAX_SIZE, NATIVE_MAP_QUADS_MAX } from "../../../shared/native-map-graphics.js";
 import type { EliteMapSurface } from "../../../shared/elite-map.js";
-import { ELITE_MARKER_HOVER_GROWTH, ELITE_MARKER_SIZE, eliteSpawnLinks, eliteZoomGrowth, placeEliteMarkers, type EliteMapSurfaceName,
+import { ELITE_MARKER_HOVER_GROWTH, ELITE_MARKER_SIZE, eliteScaleStep, eliteDots, eliteZoomGrowth, placeEliteMarkers, type EliteMapSurfaceName,
   type EliteSceneMarker, type PlacedEliteMarker } from "../../../shared/elite-map-scene.js";
 import { createEliteArtwork, paintEliteDot, paintEliteMarker } from "../../../shared/ui/elite-marker-paint.js";
 import { createNativeMapGraphicsLayer } from "./native-map-graphics-layer.js";
@@ -31,13 +31,10 @@ export type EliteMapGraphics = Readonly<{
 /** Room around the largest marker for its shadow, hover outline, position badge, and filtering. */
 const CELL_MARGIN = 20;
 /** Spawn links: one dot every few screen pixels, clear of the icons they join. */
-const DOT_SPACING = 9;
 const DOT_RADIUS = 2.5;
 const power = (value: number) => 2 ** Math.ceil(Math.log2(Math.max(64, value)));
-/** Rectangles follow the zoom in sixteenth-octave steps: marker size stays within 2.2%. */
-const step = (scale: number) => 2 ** (Math.round(Math.log2(scale) * 16) / 16);
 const look = (item: PlacedEliteMarker) =>
-  `${item.marker.iconUrl}|${item.marker.emphasis}|${Number(item.marker.hovered)}|${Number(item.marker.captured)}|${item.marker.position}|${item.size}`;
+  `${item.marker.iconUrl}|${item.marker.emphasis}|${Number(item.marker.hovered)}|${Number(item.marker.captured)}|${item.marker.position}|${item.count}|${item.size}`;
 
 export function createEliteMapGraphics(exports: WebAssembly.Exports, document: Document, changed: () => void = () => {}): EliteMapGraphics {
   const layer = createNativeMapGraphicsLayer(exports, document, ELITE_MAP_GRAPHICS_SURFACES);
@@ -73,7 +70,7 @@ export function createEliteMapGraphics(exports: WebAssembly.Exports, document: D
   const last = new Map<string, Readonly<{ inputs: readonly unknown[]; publish: Publish | null }>>();
   const updateMarkers = (name: EliteMapSurfaceName, input: EliteMapGraphicsInput, edge: string | null) => {
     const surface = `${name}_elite` as const;
-    const qa = step(input.surface.transform.a); const qd = step(input.surface.transform.d);
+    const qa = eliteScaleStep(input.surface.transform.a); const qd = eliteScaleStep(input.surface.transform.d);
     const ratio = Math.max(1, Math.min(3, input.pixelRatio));
     const inputs = [input.markers, edge, qa, qd, ratio, eliteZoomGrowth(input.zoom), input.area, input.continent, artwork.version];
     const previous = last.get(surface);
@@ -90,20 +87,12 @@ export function createEliteMapGraphics(exports: WebAssembly.Exports, document: D
     const left = Math.min(...xs) - 32; const top = Math.min(...ys) - 32;
     const growth = eliteZoomGrowth(input.zoom);
     const placed = placeEliteMarkers(markers, { box: { left: 0, top: 0, width: Math.max(...xs) - left + 32, height: Math.max(...ys) - top + 32 },
-      transform: { a: qa, b: 0, c: 0, d: qd, e: -left, f: -top } }, growth).filter(item => !item.outside).slice(-NATIVE_MAP_QUADS_MAX);
+      transform: { a: qa, b: 0, c: 0, d: qd, e: -left, f: -top } }, growth, name).filter(item => !item.outside).slice(-NATIVE_MAP_QUADS_MAX);
     // Dots between possible positions of the hovered boss and the target draw
     // beneath the icons; icons keep the quad budget first.
     const clear = (ELITE_MARKER_SIZE.target * growth) / 2 + 4;
     // Links use every position, including a target position shown as the edge arrow.
-    const links = eliteSpawnLinks(input.markers);
-    const dots = links.flatMap(link => {
-      const dx = (link.to[0] - link.from[0]) * qa; const dy = (link.to[1] - link.from[1]) * qd; const length = Math.hypot(dx, dy);
-      const count = Math.floor((length - clear * 2) / DOT_SPACING);
-      return Array.from({ length: Math.max(0, count) }, (_, index) => {
-        const t = (clear + (index + 0.5) * ((length - clear * 2) / count)) / length;
-        return { x: link.from[0] + (link.to[0] - link.from[0]) * t, y: link.from[1] + (link.to[1] - link.from[1]) * t, hovered: link.hovered };
-      });
-    }).slice(0, NATIVE_MAP_QUADS_MAX - placed.length);
+    const dots = eliteDots(input.markers, qa, qd, clear).slice(0, NATIVE_MAP_QUADS_MAX - placed.length);
     const cell = Math.ceil((ELITE_MARKER_SIZE.target + ELITE_MARKER_HOVER_GROWTH) * growth * ratio + CELL_MARGIN * ratio);
     const columns = Math.floor(NATIVE_MAP_GRAPHICS_MAX_SIZE / cell);
     const dotLooks = [...new Set(dots.map(dot => dot.hovered ? "dot|1" : "dot|0"))];
@@ -122,7 +111,7 @@ export function createEliteMapGraphics(exports: WebAssembly.Exports, document: D
       context.clearRect(0, 0, width, height);
       const centre = (position: number) => ({ x: (position % columns + 0.5) * cell, y: (Math.floor(position / columns) + 0.5) * cell });
       looks.forEach((item, position) => paintEliteMarker(context, { ...centre(position),
-        size: item.size * ratio, marker: item.marker, direction: null }, ratio, artwork));
+        size: item.size * ratio, marker: item.marker, count: item.count, direction: null }, ratio, artwork));
       for (const key of dotLooks) { const { x, y } = centre(index.get(key)!); paintEliteDot(context, x, y, DOT_RADIUS * growth * ratio, key === "dot|1"); }
       atlas.version = atlasKey;
     }
@@ -141,7 +130,7 @@ export function createEliteMapGraphics(exports: WebAssembly.Exports, document: D
     drawn.forEach((item, position) => quad(dots.length + position, look(item), item.marker.mapX, item.marker.mapY, cell));
     const publish: Publish = { area: input.area, continent: input.continent, quads,
       atlas: { canvas: atlas.canvas, version: atlasKey },
-      version: [qa, qd, growth, ...links.map(link => `${link.from}>${link.to}:${Number(link.hovered)}`),
+      version: [qa, qd, growth, ...dots.map(dot => `${dot.x},${dot.y},${Number(dot.hovered)}`),
         ...drawn.map(item => `${item.marker.key}:${look(item)}`)].join("|") };
     last.set(surface, { inputs, publish });
     layer.updateQuads(surface, publish);
@@ -158,9 +147,9 @@ export function createEliteMapGraphics(exports: WebAssembly.Exports, document: D
     const mapX = (item.x - e) / a; const mapY = (item.y - f) / d;
     const direction = Math.atan2(d * item.marker.mapY + f - item.y, a * item.marker.mapX + e - item.x);
     const frame = { x0: mapX - size / 2 / (a * ratio), y0: mapY - size / 2 / (d * ratio), scaleX: a * ratio, scaleY: d * ratio, width: size, height: size };
-    const key = [item.marker.key, item.marker.iconUrl, Number(item.marker.hovered), Number(item.marker.captured), item.size, Math.round(direction * 32), size, artwork.version].join(":");
+    const key = [item.marker.key, item.marker.iconUrl, Number(item.marker.hovered), Number(item.marker.captured), item.count, item.size, Math.round(direction * 32), size, artwork.version].join(":");
     publish(surface, input, frame, key, context => paintEliteMarker(context,
-      { x: size / 2, y: size / 2, size: item.size * ratio, marker: item.marker, direction }, ratio, artwork));
+      { x: size / 2, y: size / 2, size: item.size * ratio, marker: item.marker, count: item.count, direction }, ratio, artwork));
   };
 
   return Object.freeze({
@@ -170,7 +159,7 @@ export function createEliteMapGraphics(exports: WebAssembly.Exports, document: D
       if (!input || !input.markers.length || b !== 0 || c !== 0 || !(a > 0) || !(d > 0) || !layer.available(`${name}_elite`)) {
         hide(`${name}_elite`); hide(`${name}_elite_edge`); return [];
       }
-      const placed = placeEliteMarkers(input.markers, input.surface, eliteZoomGrowth(input.zoom));
+      const placed = placeEliteMarkers(input.markers, input.surface, eliteZoomGrowth(input.zoom), name);
       updateMarkers(name, input, placed.find(item => item.outside)?.marker.key ?? null);
       if (layer.available(`${name}_elite_edge`)) updateEdge(name, input, placed);
       return placed;

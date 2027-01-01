@@ -34,6 +34,8 @@ export interface TravelInstallation {
   /** Opens the Travel page (its link's `toggle`); "unavailable" before it mounts or while Travel cannot act. */
   toggle(intent: ToolIntent): ReturnType<ToolLink["toggle"]>;
   travelToFriend(friend: TravelFriend, generation: number, failed?: (message: string) => void): Promise<void>;
+  /** One trip to an outpost another Feature named; rejects with the reason it cannot start. */
+  travelToOutpost(mapId: number): Promise<void>;
   dispose(free: (pointer: number) => void): void;
 }
 
@@ -93,6 +95,10 @@ export function createTravelInstallation(
     async travelToFriend(friend, generation, failed) {
       if (!palette) throw new Error("Travel is unavailable");
       await palette.travelToFriend(friend, generation, failed);
+    },
+    async travelToOutpost(mapId) {
+      if (!palette) throw new Error("Travel is unavailable");
+      await palette.travelToOutpost(mapId);
     },
     command() {
       return controller?.command ?? null;

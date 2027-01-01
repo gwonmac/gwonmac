@@ -3,6 +3,8 @@ import test from "node:test";
 import * as readers from "../../app/renderer/companion-tools-observer-readers.js";
 import { COMPANION_TOOLBOX_ABI, COMPANION_TOOLBOX_BYTES, COMPANION_PARTY_ABI, COMPANION_PARTY_BYTES } from "../../app/renderer/companion-snapshot.js";
 import { observeCompanion } from "../../app/renderer/companion-observer.js";
+import { createToolsSubstrates } from "../../app/renderer/tools-companion-substrates.js";
+import { capabilityRecord } from "../../app/shared/enhancement-contracts.js";
 
 test("frame pollers run on every observer frame without an observation change", () => {
   const previousRequest = globalThis.requestAnimationFrame;
@@ -126,6 +128,43 @@ test("Tools observation republishes an unchanged generation after policy withdra
     enabled = false; scheduled.shift()?.(16);
     enabled = true; scheduled.shift()?.(32);
     assert.deepEqual(observed, ['ready', 'ready']);
+    stop();
+  } finally { globalThis.requestAnimationFrame = previousRequest; globalThis.cancelAnimationFrame = previousCancel; }
+});
+
+// The elite planner lost a character's learned skills for a whole session: the kernel had published the
+// party before the play region named the new map, the map parts dropped it, and nothing brought it back.
+test("a party dropped on a map change is read again although the kernel published nothing new", () => {
+  const previousRequest = globalThis.requestAnimationFrame;
+  const previousCancel = globalThis.cancelAnimationFrame;
+  const scheduled: FrameRequestCallback[] = [];
+  globalThis.requestAnimationFrame = callback => { scheduled.push(callback); return 12; };
+  globalThis.cancelAnimationFrame = () => {};
+  try {
+    const memory = new WebAssembly.Memory({ initial: 1 });
+    const view = new DataView(memory.buffer);
+    view.setUint32(256, 0x58545747, true);
+    view.setUint16(260, COMPANION_TOOLBOX_ABI, true);
+    view.setUint16(262, COMPANION_TOOLBOX_BYTES, true);
+    view.setUint32(264, 2, true);
+    view.setUint32(512, 0x50545747, true);
+    view.setUint32(516, (COMPANION_PARTY_BYTES << 16) | COMPANION_PARTY_ABI, true);
+    view.setUint32(520, 2, true);
+    const { observation } = createToolsSubstrates(new WebAssembly.Module(new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0])), capabilityRecord(() => true), "none");
+    observation.observePartyWhen(() => true);
+    const region = { pointer: 0 };
+    const { observer } = observation.prepared.activate({ core: { snapshot: region, toolbox: region, party: region } } as unknown as Parameters<typeof observation.prepared.activate>[0]);
+    const stop = observeCompanion({ memory, snapshotPointer: 0, toolboxPointer: 256, partyPointer: 512,
+      snapshotReads: 0, rejectedSnapshots: 0, hertz: 0, lastRenderUs: 0, renderSamples: [] }, [], null, observer.toolbox, false, false,
+      null, null, null, readers);
+    const frame = () => scheduled.shift()?.(0);
+    const status = () => observation.party?.status ?? null;
+    frame();
+    assert.equal(status(), "ready");
+    observation.rereadParty();
+    assert.equal(status(), null, "the old character's party is never shown");
+    frame(); frame();
+    assert.equal(status(), "ready");
     stop();
   } finally { globalThis.requestAnimationFrame = previousRequest; globalThis.cancelAnimationFrame = previousCancel; }
 });

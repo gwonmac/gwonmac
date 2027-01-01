@@ -53,6 +53,17 @@ const hubView = (command: string) => async (page: Page) => {
   await page.waitForTimeout(400);
 };
 
+const elitePlanner = (...clicks: readonly string[]) => async (page: Page) => {
+  // The fixture keeps each character's planner, so a scene starts from a new one. Its buttons cover
+  // the planner in a small window.
+  await page.evaluate(() => localStorage.clear());
+  await page.reload({ waitUntil: "networkidle" });
+  await page.addStyleTag({ content: ".elite-fixture-controls { visibility: hidden; }" });
+  for (const click of [".elite-open", ...clicks]) await page.locator(click).first().click({ timeout: 5000 });
+  await page.mouse.move(0, 0);
+  await page.waitForTimeout(300);
+};
+
 const LAUNCHER_TABS = ["News", "Accounts", "Features", "Help", "Settings"];
 const launcherTab = (tab: string) => async (page: Page) => {
   await page.getByRole("navigation").first().getByRole("button", { name: tab, exact: true }).or(page.getByRole("button", { name: tab, exact: true })).first().click();
@@ -80,7 +91,7 @@ const SURFACES: readonly Surface[] = [
     id: "hub",
     viewports: GAME_VIEWPORTS,
     // The fixtures' own buttons along the bottom edge stand in for the game, not the Hub.
-    ignore: ".hub-fixture-controls, body > div[style*='position:fixed']",
+    ignore: ".hub-fixture-controls, .elite-fixture-controls, .elite-fixture-map, body > div[style*='position:fixed']",
     server: () => viteServer({ root: path.join(root, "app/ui/tools"), configFile: path.join(root, "app/ui/tools/vite.config.ts") }),
     scenes: [
       { name: "home", path: "/?hub", open: hubView("") },
@@ -104,6 +115,15 @@ const SURFACES: readonly Surface[] = [
         await page.locator("#builds-library-tab").click();
         await page.locator("#library-items .library-row").first().click();
         await page.mouse.move(0, 0); // so the selected row shows selection, not hover
+        await page.waitForTimeout(300);
+      } },
+      // The elite planner over a blank map: finding a skill, the classes, one skill, My list, and the area's list.
+      { name: "elite-find", path: "/?elites", open: elitePlanner() },
+      { name: "elite-classes", path: "/?elites", open: elitePlanner(".elite-class-button") },
+      { name: "elite-skill", path: "/?elites", open: elitePlanner(".elite-row-main") },
+      { name: "elite-list", path: "/?elites", open: elitePlanner(".elite-star >> nth=0", ".elite-star >> nth=1", ".elite-tabs button:last-child") },
+      { name: "elite-mission", path: "/?elites", open: async (page: Page) => {
+        await page.getByRole("button", { name: "World / mission map" }).click();
         await page.waitForTimeout(300);
       } },
       { name: "whispers", path: "/?whispers", open: async (page: Page) => { await page.locator(".whisper-launcher").click(); } },

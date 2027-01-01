@@ -1,23 +1,23 @@
-<!-- Elite skill discovery and one Hunt list per character, shared by both native maps. The host draws the chosen markers natively. -->
+<!-- The elite skill planner: find the skills this character still needs, keep a list, and go and capture them. The host draws the chosen markers natively. -->
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
-import { installResizeGrip } from "../../../shared/ui/resize";
 import type { EliteMapView } from "../../../shared/elite-map";
 import type { EliteMapHit, EliteMarkerScene, EliteSceneMarker } from "../../../shared/elite-map-scene";
-import { ELITE_MISSION_MAP_MARKERS, ELITE_MISSION_MAP_MARKER_SHORT_LABELS, type EliteMissionMapMarkers } from "../../../shared/elite-map-settings";
 import { ELITE_LOCATIONS } from "../../../shared/elite-locations";
-import { eliteContinent, eliteLearned, type EliteLocation, type EliteViewPreferences } from "../../../shared/elite-skills";
-import { guildWarsMapName } from "../../../shared/guild-wars-map-names";
+import { eliteContinent, eliteLearned, type EliteLearnedFilter, type EliteLocation, type EliteViewPreferences } from "../../../shared/elite-skills";
+import { createEliteRoutes, eliteStops, type EliteRoute, type EliteStop } from "../../../shared/elite-planner";
+import type { UnlockedOutpost } from "../../../shared/game-progress";
 import { liveParty, unavailableParty } from "../../../shared/builds/live-party";
 import { PROFESSIONS } from "../../../shared/builds/heroes";
 import { attributeLabel } from "../../../shared/builds/presentation";
 import { skillId, type Profession } from "../../../shared/builds/library";
+import { SEARCH_GLYPH } from "../../../shared/ui/hub-search";
 import type { SkillCatalogue, SkillPresentation } from "./skill-catalog";
 import { useEliteTracking, type EliteTrackingHost } from "./use-elite-tracking";
 import { useNotice } from "./use-notice";
-import SkillDetails from "./components/SkillDetails.vue";
-import EliteFilters from "./components/EliteFilters.vue";
-import EliteCaptureLocation from "./components/EliteCaptureLocation.vue";
+import EliteClasses from "./components/EliteClasses.vue";
+import EliteRow from "./components/EliteRow.vue";
+import EliteDetail from "./components/EliteDetail.vue";
 import "./styles/elite-skills.css";
 const props = defineProps<{
   view: EliteMapView; catalogue: SkillCatalogue; catalogueVersion: number;
@@ -25,496 +25,417 @@ const props = defineProps<{
   openWiki: (location: EliteLocation, page: "boss" | "skill") => void | Promise<void>;
   reloadSkills: () => void;
   present?: (scene: EliteMarkerScene) => void;
-  setMissionMarkers?: (mode: EliteMissionMapMarkers) => void | Promise<void>;
+  travel?: (mapId: number) => Promise<void>;
 }>();
 const emit = defineEmits<{ openChange: [open: boolean] }>();
-const open = ref(false);
-const wikiProblem = ref("");
-const selectedId = ref<number | null>(null);
+const CONTINENTS = [{ id: 0, name: "Tyria" }, { id: 2, name: "Cantha" }, { id: 4, name: "Elona" }] as const;
+const SHOW: readonly [EliteLearnedFilter, string][] = [["missing", "Not learned"], ["learned", "Learned"], ["any", "All"]];
+const ALL_CLASSES = Object.keys(PROFESSIONS) as Profession[];
+const LEGEND_ROWS = 6;
+
 const root = ref<HTMLElement | null>(null);
-const mapTrigger = ref<HTMLButtonElement | null>(null);
-const filters = ref<InstanceType<typeof EliteFilters> | null>(null);
+const list = ref<HTMLElement | null>(null);
+const trigger = ref<HTMLButtonElement | null>(null);
+const searchInput = ref<HTMLInputElement | null>(null);
+const backButton = ref<HTMLButtonElement | null>(null);
+const classes = ref<InstanceType<typeof EliteClasses> | null>(null);
+
+// ---------- The character ----------
 const character = computed(() => props.view.characterKey);
 const plan = useEliteTracking(character, props.trackingHost);
 const { tracking, busy, loaded, problem } = plan;
 const preferences = computed(() => tracking.value.view);
-function updatePreferences(value: Partial<EliteViewPreferences>) {
-  plan.change({ kind: "view", view: { ...preferences.value, ...value } });
-}
-/** Clearing returns to the defaults: every class, not yet learned, every region. */
-function clearFilters() {
-  updatePreferences({ search: "", professions: { kind: "all" }, region: "", learned: "missing", focusedSkill: null });
-}
+function updatePreferences(value: Partial<EliteViewPreferences>) { plan.change({ kind: "view", view: { ...preferences.value, ...value } }); }
+const ready = computed(() => !character.value || loaded.value);
+const blocked = computed(() => !loaded.value || problem.value !== "");
 const party = shallowRef(unavailableParty());
 watch(() => props.view.observation, (observation) => { party.value = liveParty(observation); }, { immediate: true });
-const blocked = computed(() => !loaded.value || problem.value !== "");
-const ready = computed(() => !character.value || loaded.value);
+const known = computed(() => party.value.characterSkills);
+const learned = (id: number) => eliteLearned(id, known.value) === "learned";
+const mine = computed(() => party.value.player?.professions?.filter((value): value is Profession => value !== null) ?? []);
 function skill(id: number): SkillPresentation {
   void props.catalogueVersion;
   return props.catalogue.get(skillId(id));
 }
-const learned = (id: number) => eliteLearned(id, party.value.characterSkills);
-const captured = (id: number) => learned(id) === "learned";
-const tracked = (id: number) => tracking.value.skills.includes(id);
-/** Exact values in the preview follow this character's current attribute rank. */
+const elites = computed(() => {
+  void props.catalogueVersion;
+  return [...new Set(ELITE_LOCATIONS.map((entry) => entry.skillId))].filter((id) => props.catalogue.has(skillId(id)) && skill(id).elite);
+});
+/** Exact values follow this character's current attribute rank. */
 const rankOf = (value: SkillPresentation) => value.attribute ? party.value.player?.attributes?.[value.attribute] ?? null : null;
-const unique = (locations: readonly EliteLocation[]) => [...new Map(locations.map(location => [location.id, location])).values()];
 
-// ---------- Discovery (All matches) ----------
-const selectedProfessions = computed(() => {
+// ---------- The way there ----------
+const routes = computed(() => createEliteRoutes({ mapId: props.view.mapId, inOutpost: props.view.inOutpost, outposts: props.view.outposts }));
+const best = (id: number) => routes.value.best(id, tracking.value.bosses)!;
+const continentHere = computed(() => {
+  const here = ELITE_LOCATIONS.find((entry) => entry.mapId === props.view.mapId);
+  return props.view.world?.continent ?? (here ? eliteContinent(here.region) : 0);
+});
+const canTravel = (place: Readonly<{ here: boolean; outpost: UnlockedOutpost | null }>) =>
+  props.view.canTravel && !place.here && place.outpost !== null && place.outpost.mapId !== props.view.mapId;
+const travelling = ref(false);
+const actionProblem = ref("");
+async function goTo(outpost: UnlockedOutpost) {
+  if (travelling.value || !props.travel) return;
+  travelling.value = true; actionProblem.value = "";
+  try { await props.travel(outpost.mapId); }
+  catch (error) {
+    // The player chose to stay in this area.
+    if (!(error instanceof Error && error.name === "AbortError")) actionProblem.value = error instanceof Error ? error.message : "Travel could not start.";
+  } finally { travelling.value = false; }
+}
+async function showWiki(location: EliteLocation, page: "boss" | "skill") {
+  actionProblem.value = "";
+  try { await props.openWiki(location, page); }
+  catch { actionProblem.value = "The wiki could not open. Try the link again."; }
+}
+
+// ---------- Find skills ----------
+const search = ref("");
+const normalized = (text: string) => text.normalize("NFKD").replace(/[\p{M}’']/gu, "").toLocaleLowerCase();
+const needle = computed(() => normalized(search.value.trim()));
+const selectedClasses = computed(() => {
   const filter = preferences.value.professions;
-  if (filter.kind === "all") return null;
   if (filter.kind === "custom") return filter.values;
-  return party.value.player?.professions?.filter((value): value is Profession => value !== null) ?? [];
+  return filter.kind === "mine" && mine.value.length ? mine.value : ALL_CLASSES;
 });
-/** Filters differ from the defaults: every class, not yet learned, every region, no search. */
-const filtered = computed(() => {
-  const pref = preferences.value;
-  return pref.professions.kind !== "all" || pref.learned !== "missing" || !!pref.region || !!pref.search;
+const inClasses = computed(() => elites.value.filter((id) => {
+  const profession = skill(id).profession;
+  return profession ? selectedClasses.value.includes(profession) : selectedClasses.value.length === ALL_CLASSES.length;
+}));
+const shown = computed(() => known.value ? preferences.value.learned : "any");
+/** A search looks through every class and status: a player who names a skill wants that skill. */
+const found = computed(() => needle.value
+  ? elites.value.filter((id) => {
+    const info = skill(id);
+    return normalized([info.name, info.attribute ? attributeLabel(info.attribute) : "",
+      ...routes.value.bosses(id).flatMap((route) => [route.location.boss, route.area])].join("\n")).includes(needle.value);
+  })
+  : inClasses.value.filter((id) => shown.value === "any" || (shown.value === "learned") === learned(id)));
+const openContinent = ref<number | null>(null);
+watch(continentHere, () => { openContinent.value = null; });
+const sections = computed(() => {
+  const open = openContinent.value ?? continentHere.value;
+  const stops = eliteStops(found.value.map(best), open);
+  return [...CONTINENTS].sort((a, b) => Number(b.id === open) - Number(a.id === open)).map((continent) => {
+    const own = stops.filter((stop) => eliteContinent(stop.routes[0]!.location.region) === continent.id);
+    return { ...continent, open: needle.value !== "" || continent.id === open, stops: own, count: own.reduce((sum, stop) => sum + stop.routes.length, 0) };
+  }).filter((section) => section.count > 0 || (section.open && !needle.value && found.value.length > 0));
 });
-const normalized = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "").toLocaleLowerCase();
-const matching = computed(() => {
-  const pref = preferences.value;
-  const needle = normalized(pref.search.trim());
-  const status = party.value.characterSkills ? pref.learned : "any";
-  return ELITE_LOCATIONS.filter((entry) => {
-    const info = skill(entry.skillId);
-    if (!props.catalogue.has(skillId(entry.skillId)) || !info.elite) return false;
-    // A focused skill shows alone, whatever the filters; the filters stay saved for later.
-    if (pref.focusedSkill !== null) return entry.skillId === pref.focusedSkill;
-    if (selectedProfessions.value && (!info.profession || !selectedProfessions.value.includes(info.profession))) return false;
-    if (pref.region && entry.region !== pref.region) return false;
-    if (status === "missing" && captured(entry.skillId)) return false;
-    if (status === "learned" && !captured(entry.skillId)) return false;
-    return !needle || normalized(`${info.name} ${info.attribute ?? ""} ${entry.boss} ${guildWarsMapName(entry.mapId)}`).includes(needle);
+const learnedCount = computed(() => inClasses.value.filter(learned).length);
+
+// ---------- My list ----------
+const listed = (id: number) => tracking.value.skills.includes(id);
+/** A learned skill is done, so it leaves the list without a change to the saved file. */
+const openList = computed(() => tracking.value.skills.filter((id) => elites.value.includes(id) && !learned(id)));
+const stops = computed(() => eliteStops(openList.value.map(best), continentHere.value));
+const next = computed(() => stops.value[0]?.routes[0] ?? null);
+const needs = (id: number) => {
+  const profession = skill(id).profession;
+  return profession && mine.value.length && !mine.value.includes(profession) ? `Needs ${PROFESSIONS[profession].name}` : "";
+};
+/** A boss whose walk starts elsewhere than its area's line says shows no time. */
+const minutes = (route: EliteRoute, stop?: EliteStop) => !stop || route.start === stop.routes[0]!.start ? route.minutes : null;
+function startText(stop: EliteStop): string {
+  if (stop.here) return `You are here. Capture ${stop.routes.length > 1 ? "these skills" : "this skill"}.`;
+  if (stop.outpost) return stop.outpost.mapId === props.view.mapId ? `Start here, in ${stop.outpost.name}.` : `Start from ${stop.outpost.name}.`;
+  if (stop.routes[0]!.start) return `Start from ${stop.routes[0]!.start}.`;
+  return props.view.outposts ? "No unlocked outpost is known on the way." : "Your outposts are not known yet.";
+}
+function toggle(id: number, route = best(id)) {
+  if (listed(id)) plan.change({ kind: "remove", skillId: id });
+  else if (route === routes.value.best(id)) plan.change({ kind: "track", skillId: id });
+  else plan.change({ kind: "boss", locationId: route.location.id });
+}
+function showTab(mode: EliteViewPreferences["mode"]) {
+  cluster.value = null;
+  if (preferences.value.mode !== mode) updatePreferences({ mode });
+  if (list.value) list.value.scrollTop = 0;
+}
+
+// ---------- One skill, or the skills at one spot ----------
+const selected = ref<number | null>(null);
+/** The boss shown for the selected skill when it is not the best one. */
+const picked = ref<string | null>(null);
+const cluster = ref<readonly EliteRoute[] | null>(null);
+const selectedRoute = computed(() => selected.value === null ? null
+  : routes.value.bosses(selected.value).find((route) => route.location.id === picked.value) ?? best(selected.value));
+function select(id: number, location: string | null = null, event?: MouseEvent) {
+  selected.value = id; picked.value = location; hot.value = [];
+  if (event?.detail === 0) void nextTick(() => backButton.value?.focus({ preventScroll: true }));
+}
+function chooseBoss(route: EliteRoute) {
+  picked.value = route.location.id;
+  if (listed(route.location.skillId)) plan.change({ kind: "boss", locationId: route.location.id });
+}
+function leaveDetail() {
+  const id = selected.value; const focused = root.value?.contains(document.activeElement);
+  selected.value = null; picked.value = null;
+  if (focused) void nextTick(() => root.value?.querySelector<HTMLButtonElement>(`[data-skill-id="${id}"]`)?.focus({ preventScroll: true }));
+}
+
+// A button that removes itself (a star in My list, another boss, a closed continent) leaves the keyboard in the planner.
+watch([openList, openContinent, picked], () => {
+  if (!root.value?.contains(document.activeElement)) return;
+  void nextTick(() => {
+    if (!root.value?.contains(document.activeElement)) (backButton.value ?? list.value)?.focus({ preventScroll: true });
   });
 });
-const grouped = (locations: readonly EliteLocation[]) => {
-  const bySkill = new Map<number, EliteLocation[]>();
-  for (const entry of locations) bySkill.set(entry.skillId, [...bySkill.get(entry.skillId) ?? [], entry]);
-  return [...bySkill].map(([id, entries]) => ({ skill: skill(id), locations: entries }));
-};
-const matchingSkills = computed(() => grouped(matching.value).sort((a, b) => a.skill.name.localeCompare(b.skill.name)));
-
-// ---------- Hunt list and target ----------
-const huntLocations = computed(() => ELITE_LOCATIONS.filter(entry => tracked(entry.skillId)));
-const hunt = computed(() => grouped(huntLocations.value)
-  .sort((a, b) => tracking.value.skills.indexOf(a.skill.id) - tracking.value.skills.indexOf(b.skill.id)));
-const huntOpenSkills = computed(() => hunt.value.filter(entry => !captured(entry.skill.id)));
-const huntDone = computed(() => hunt.value.filter(entry => captured(entry.skill.id)));
-const hereRegion = computed(() => ELITE_LOCATIONS.find(entry => entry.mapId === props.view.mapId)?.region ?? null);
-const chosen = computed(() => ELITE_LOCATIONS.find((entry) => entry.id === tracking.value.activeLocation) ?? null);
-/**
- * The target is the boss to go for now. A chosen target stays until its skill
- * is captured; otherwise the next Hunt list boss is chosen for the player:
- * this area first, then this region, then list order.
- */
-const target = computed(() => {
-  if (chosen.value && !captured(chosen.value.skillId)) return { location: chosen.value, automatic: false };
-  const candidates = huntLocations.value.filter(entry => !captured(entry.skillId) && entry.points.length > 0);
-  const score = (entry: EliteLocation) => entry.mapId === props.view.mapId ? 0 : entry.region === hereRegion.value ? 1 : 2;
-  const next = [...candidates].sort((a, b) => score(a) - score(b)
-    || tracking.value.skills.indexOf(a.skillId) - tracking.value.skills.indexOf(b.skillId))[0];
-  return next ? { location: next, automatic: true } : null;
-});
-const isTarget = (location: EliteLocation) => target.value?.location.id === location.id;
-/** The Hunt list's open skills, with the target's skill first. */
-const huntOpen = computed(() => [...huntOpenSkills.value].sort((a, b) => Number(b.locations.some(isTarget)) - Number(a.locations.some(isTarget))));
 
 // ---------- Map markers ----------
-const worldLocations = computed(() => {
+/** Locations under the pointer, in a row or on the map. */
+const hot = ref<readonly string[]>([]);
+const targetId = computed(() => (open.value ? selectedRoute.value : null)?.location.id
+  ?? (preferences.value.mode === "tracked" || !props.view.world ? next.value?.location.id : undefined));
+const marked = (location: EliteLocation, points: EliteLocation["points"], positions: boolean): readonly EliteSceneMarker[] => points.map(([mapX, mapY], index) => ({
+  key: `${location.id}:${index}`, locationId: location.id, skillId: location.skillId, mapId: location.mapId, mapX, mapY,
+  iconUrl: skill(location.skillId).iconUrl, hovered: hot.value.includes(location.id), captured: learned(location.skillId),
+  emphasis: location.id === targetId.value ? "target" : listed(location.skillId) && !learned(location.skillId) ? "saved" : "match",
+  ...(location.loop && { loop: location.loop }),
+  position: positions && location.points.length > 1 ? `${index + 1}/${location.points.length}` : null,
+}));
+const worldMarkers = computed(() => {
   const world = props.view.world;
   if (!world || !ready.value) return [];
-  const shown = preferences.value.mode === "tracked" ? huntLocations.value : matching.value;
-  return unique([...(target.value ? [target.value.location] : []), ...shown]).filter((entry) => eliteContinent(entry.region) === world.continent);
+  const on = (route: EliteRoute) => eliteContinent(route.location.region) === world.continent;
+  // A selected skill shows every boss and every spot; a list shows one marker for each skill.
+  if (open.value && selected.value !== null) return routes.value.bosses(selected.value).filter(on).flatMap((route) =>
+    marked(route.location, route.location.points, route.location.id === targetId.value || hot.value.includes(route.location.id)));
+  const shownRoutes = cluster.value ?? (preferences.value.mode === "tracked" ? openList.value
+    : [...new Set([...found.value, ...(needle.value ? [] : openList.value)])]).map(best);
+  return shownRoutes.filter(on).flatMap((route) => marked(route.location, route.location.points.slice(0, 1), false));
 });
-const missionLocations = computed(() => {
-  const mode = props.view.missionMarkers;
-  if (!props.view.mission?.transform || !ready.value || mode === "off") return [];
-  const here = (entry: EliteLocation) => entry.mapId === props.view.mapId;
-  const first = target.value && here(target.value.location) ? [target.value.location] : [];
-  return unique([...first, ...(mode === "saved" ? huntLocations.value : matching.value).filter(here)]);
+/** Bosses in this area that still have a skill for this character, whatever the planner filters say. */
+const areaRoutes = computed(() => {
+  if (!props.view.mission || !props.view.missionMarkers || !ready.value) return [];
+  return ELITE_LOCATIONS.filter((entry) => entry.mapId === props.view.mapId && elites.value.includes(entry.skillId) && !learned(entry.skillId)
+    && (listed(entry.skillId) || !mine.value.length || mine.value.includes(skill(entry.skillId).profession!)))
+    .map(routes.value.of).sort((a, b) => Number(listed(b.location.skillId)) - Number(listed(a.location.skillId)) || a.effort - b.effort);
 });
-/** Position badges label every multi-spawn boss on the Mission Map, and the hovered boss and target on the World Map. */
-function sceneMarkers(locations: readonly EliteLocation[], positions: (location: EliteLocation) => boolean): readonly EliteSceneMarker[] {
-  return locations.flatMap(location => location.points.map(([mapX, mapY], index) => ({
-    key: `${location.id}:${index}`, locationId: location.id, skillId: location.skillId, mapId: location.mapId, mapX, mapY,
-    iconUrl: skill(location.skillId).iconUrl, hovered: preview.value?.location.id === location.id,
-    emphasis: isTarget(location) ? "target" as const : tracked(location.skillId) ? "saved" as const : "match" as const,
-    captured: captured(location.skillId),
-    position: positions(location) && location.points.length > 1 ? `${index + 1}/${location.points.length}` : null,
-  })));
-}
-const scene = computed<EliteMarkerScene>(() => ({
-  world: sceneMarkers(worldLocations.value, location => isTarget(location) || preview.value?.location.id === location.id),
-  mission: sceneMarkers(missionLocations.value, () => true),
-}));
+const areaHasElites = computed(() => ELITE_LOCATIONS.some((entry) => entry.mapId === props.view.mapId));
+const scene = computed<EliteMarkerScene>(() => ({ world: worldMarkers.value,
+  mission: props.view.mission?.transform ? areaRoutes.value.flatMap((route) => marked(route.location, route.location.points, true)) : [] }));
 watch(scene, (value) => props.present?.(value), { immediate: true });
 
-// ---------- Notices ----------
-const { notice, show: showNotice, dismiss: dismissNotice } = useNotice<{ title: string; kind: "captured" | "info"; details: readonly string[]; ms: number }>((each) => each.ms);
-function announce(title: string, kind: "captured" | "info", details: readonly string[], ms = 6000) {
-  showNotice({ title, kind, details, ms });
-}
-/**
- * A capture is a Hunt list skill that was open in the last observation of the
- * same loaded character and is learned now. Loading, switching characters, or
- * adding an already learned skill never announces one.
- */
-const huntProgress = computed(() => character.value && loaded.value && party.value.characterSkills ? {
-  character: character.value, open: huntOpenSkills.value.map(entry => entry.skill.id), done: huntDone.value.map(entry => entry.skill.id),
-} : null);
-watch(huntProgress, (next, previous) => {
-  if (!next || !previous || next.character !== previous.character) return;
-  const gained = next.done.filter(id => previous.open.includes(id));
-  if (!gained.length) return;
-  const following = target.value?.location;
-  announce(`✓ ${skill(gained.at(-1)!).name} captured`, "captured", [`${next.done.length} of ${next.done.length + next.open.length} on your Hunt list`,
-    ...(following ? [`Next: ${following.boss} · ${guildWarsMapName(following.mapId)}`] : [])], 9000);
+const routesOf = (ids: readonly string[]) => ids.flatMap((id) => {
+  const location = ELITE_LOCATIONS.find((entry) => entry.id === id);
+  return location ? [routes.value.of(location)] : [];
 });
-
-// ---------- Panel geometry ----------
-const viewport = ref({ width: window.innerWidth, height: window.innerHeight });
-const resizeGrip = ref<HTMLButtonElement | null>(null);
-const resizing = ref(false);
-const draggedHeight = ref<number | null>(null);
-function measureViewport() { viewport.value = { width: window.innerWidth, height: window.innerHeight }; }
-onMounted(() => window.addEventListener("resize", measureViewport));
-onBeforeUnmount(() => window.removeEventListener("resize", measureViewport));
-const panelPosition = computed(() => {
-  const box = props.view.world?.box;
-  return box ? { top: `${Math.max(12, box.top + 12)}px`, right: `${Math.max(12, viewport.value.width - box.left - box.width + 12)}px` } : {};
-});
-const panelMaxHeight = computed(() => {
-  const box = props.view.world?.box;
-  const top = box ? Math.max(12, box.top + 12) : 16;
-  return Math.max(0, Math.min(box ? box.height - 24 : Infinity, viewport.value.height - top - 16));
-});
-const panelHeight = computed(() => Math.min(panelMaxHeight.value,
-  Math.max(440, draggedHeight.value ?? viewport.value.height * preferences.value.panelHeightRatio)));
-const panelStyle = computed(() => ({ ...panelPosition.value, height: `${panelHeight.value}px` }));
-watch(resizeGrip, (handle, _, onCleanup) => {
-  if (!handle) return;
-  const saveHeight = () => {
-    if (draggedHeight.value === null) return;
-    updatePreferences({ panelHeightRatio: Math.max(0.2, Math.min(1, draggedHeight.value / viewport.value.height)) });
-    draggedHeight.value = null;
-  };
-  const dispose = installResizeGrip(handle, {
-    size: () => ({ width: 372, height: panelHeight.value }),
-    limits: () => ({ minWidth: 372, maxWidth: 372, minHeight: 440, maxHeight: panelMaxHeight.value }),
-    resize: (_, height) => { draggedHeight.value = height; if (!resizing.value) saveHeight(); },
-    setActive: (active) => { resizing.value = active; if (!active) saveHeight(); },
-  });
-  onCleanup(() => { draggedHeight.value = null; dispose(); });
-}, { flush: "post" });
-const targetMessage = computed(() => {
-  const location = target.value?.location;
-  if (!location) {
-    if (!hunt.value.length) return "Add skills to your Hunt list to get a target.";
-    if (huntOpenSkills.value.length) return "No boss position is known for the rest of your Hunt list. Open a skill to read its notes.";
-    return "Everything on your Hunt list is captured.";
-  }
-  if (location.mapId !== props.view.mapId) return `In ${guildWarsMapName(location.mapId)}.`;
-  if (!location.points.length) return "In this area. Position unknown; use the notes.";
-  if (props.view.missionMarkers === "off") return "In this area. Mission Map markers are off.";
-  if (props.view.mission && !props.view.mission.transform) return "In this area. Boss markers are unavailable here; use the notes.";
-  return "In this area.";
-});
-
-// ---------- Preview ----------
-const preview = ref<{ location: EliteLocation; x: number; y: number; keyboard: boolean; nearby: readonly EliteLocation[]; pinned?: boolean; fromMap?: boolean } | null>(null);
-const nearbySkills = computed(() => [...new Map(preview.value?.nearby.map(location => [location.skillId, location])).values()]);
-const previewElement = ref<HTMLElement | null>(null);
-let previewClose: ReturnType<typeof setTimeout> | undefined;
-function keepPreview() { clearTimeout(previewClose); }
-function hidePreview() {
-  keepPreview();
-  if (preview.value?.pinned) return;
-  previewClose = setTimeout(() => { preview.value = null; }, 100);
-}
-// The pointer reaches a preview through host UI, not the game; the host then reports no marker.
-let previewHovered = false;
-function enterPreview() { previewHovered = true; keepPreview(); }
-// A removed card fires no pointerleave; every path that removes it releases the hover.
-watch(() => preview.value === null, (gone) => { if (gone) previewHovered = false; });
-function leavePreview() { previewHovered = false; hidePreview(); }
-function dismissPreview(event: KeyboardEvent) {
-  if (!preview.value) return;
-  keepPreview(); preview.value = null;
-  event.preventDefault(); event.stopPropagation();
-}
-watch(() => matching.value.map(location => location.id).join("|"), () => { if (!preview.value?.pinned) preview.value = null; });
-const otherBosses = (location: EliteLocation) => ELITE_LOCATIONS.filter(entry => entry.skillId === location.skillId && entry.id !== location.id).length;
-function inspect(location: EliteLocation | null, x: number, y: number, keyboard = false, nearby: readonly EliteLocation[] = [], pinned = false, fromMap = false) {
-  if (!location) { hidePreview(); return; }
-  keepPreview();
-  // Place beside the marker instead of clamping the card over nearby pointer targets.
-  const left = x + 360 <= window.innerWidth - 8 ? x + 20 : x - 360;
-  const next = { location, x: Math.max(8, Math.min(window.innerWidth - 348, left)),
-    y: Math.max(8, Math.min(window.innerHeight - 488, y + 16)), keyboard, nearby, pinned, fromMap };
-  preview.value = next;
-  const shown = preview.value;
-  void nextTick(() => {
-    if (preview.value !== shown || !previewElement.value) return;
-    next.y = Math.max(8, Math.min(next.y, window.innerHeight - previewElement.value.offsetHeight - 8));
-    preview.value = { ...next };
-  });
-}
-function previewNearby(location: EliteLocation) {
-  if (!preview.value) return;
-  keepPreview();
-  preview.value = { ...preview.value, location };
-}
-function leavePreviewFocus(event: FocusEvent) {
-  if (!(event.relatedTarget instanceof Node) || !previewElement.value?.contains(event.relatedTarget)) hidePreview();
-}
-function inspectRow(location: EliteLocation, event: PointerEvent | FocusEvent) {
-  if (selectedId.value === location.skillId || !(event.currentTarget instanceof HTMLElement)) return;
-  const box = event.currentTarget.getBoundingClientRect();
-  inspect(location, box.left - 372, box.top - 16, event.type === "focus");
-}
-const locationsOf = (ids: readonly string[]) => ids.flatMap(id => ELITE_LOCATIONS.find(entry => entry.id === id) ?? []);
+const oneEach = (places: readonly EliteRoute[]) => [...new Map(places.map((route) => [route.location.skillId, route] as const).reverse()).values()].reverse();
+const tip = ref<{ routes: readonly EliteRoute[]; style: Record<string, string> } | null>(null);
 /** The host reports the drawn marker under the pointer while the game routes it to that map. */
 function pointer(hit: EliteMapHit | null) {
-  if (preview.value?.pinned) return;
-  const location = hit ? locationsOf(hit.locationIds)[0] : undefined;
-  if (!hit || !location) { if (!previewHovered) hidePreview(); return; }
-  if (preview.value?.location.id === location.id) { keepPreview(); return; }
-  inspect(location, hit.x, hit.y, false, locationsOf(hit.nearbyIds), false, true);
+  hot.value = hit?.locationIds ?? [];
+  if (!hit) { tip.value = null; return; }
+  const left = hit.x + 320 > window.innerWidth; const up = hit.y + 160 > window.innerHeight;
+  tip.value = { routes: oneEach(routesOf(hit.locationIds)), style: {
+    [left ? "right" : "left"]: `${left ? window.innerWidth - hit.x + 24 : hit.x + 24}px`,
+    [up ? "bottom" : "top"]: `${up ? window.innerHeight - hit.y - 12 : Math.max(8, hit.y - 12)}px` } };
 }
-/** A marker click opens its details in an open planner, or pins a small action card. */
+/** A marker click opens its skill, or the list of skills that share the marker. */
 function activate(hit: EliteMapHit) {
-  const location = locationsOf(hit.locationIds)[0];
-  if (!location) return;
-  if (open.value) { selectLocation(location); return; }
-  inspect(location, hit.x, hit.y, false, locationsOf(hit.nearbyIds), true, true);
-}
-function unpin() { keepPreview(); preview.value = null; }
-function dismissPinned(event: PointerEvent) {
-  if (preview.value?.pinned && !(event.target instanceof Node && previewElement.value?.contains(event.target))) unpin();
-}
-/** A pinned card is opened from the game map, so Escape closes it even while the game keeps focus. */
-function escapePinned(event: KeyboardEvent) {
-  if (event.key !== "Escape" || !preview.value?.pinned) return;
-  unpin(); event.preventDefault(); event.stopImmediatePropagation();
-}
-onMounted(() => { window.addEventListener("pointerdown", dismissPinned, true); window.addEventListener("keydown", escapePinned, true); });
-onBeforeUnmount(() => { window.removeEventListener("pointerdown", dismissPinned, true); window.removeEventListener("keydown", escapePinned, true); });
-
-// ---------- Actions ----------
-async function showWiki(location: EliteLocation, page: "boss" | "skill") {
-  wikiProblem.value = "";
-  try { await props.openWiki(location, page); }
-  catch { wikiProblem.value = "The wiki could not open. Try the link again."; }
-}
-function setOpen(value: boolean, keyboard = false, remember = true) {
-  if (remember) updatePreferences({ panelOpen: value });
-  keepPreview(); open.value = value; preview.value = null;
-  emit("openChange", value);
-  if (keyboard) void nextTick(() => {
-    const focus = value ? filters.value?.searchInput ?? root.value?.querySelector<HTMLButtonElement>(".elite-view-switch button") : mapTrigger.value;
-    focus?.focus({ preventScroll: true });
-  });
-}
-function browse(event?: MouseEvent) { setOpen(true, event?.detail === 0); }
-function showView(mode: EliteViewPreferences["mode"]) { if (preferences.value.mode !== mode) updatePreferences({ mode, focusedSkill: null }); }
-function find(id: number) {
-  const location = detailLocations(id)[0];
-  if (!location) return;
-  selectLocation(location);
-}
-function revealSelected(keyboard = false) {
-  void nextTick(() => {
-    const row = root.value?.querySelector<HTMLButtonElement>(`[data-skill-id="${selectedId.value}"]`);
-    row?.scrollIntoView?.({ block: "nearest" });
-    if (keyboard) row?.focus({ preventScroll: true });
-  });
-}
-/** Opens a skill's details where its row is visible: the Hunt list, the matches, or a temporary focus. */
-function selectLocation(location: EliteLocation, keyboard = false) {
-  selectedId.value = location.skillId;
-  if (tracked(location.skillId)) showView("tracked");
-  else if (preferences.value.mode === "tracked" || !matchingSkills.value.some(entry => entry.skill.id === location.skillId)) focusSkill(location.skillId);
+  const places = oneEach(routesOf(hit.locationIds));
+  if (!places[0]) return;
+  tip.value = null;
+  if (places.length > 1) { selected.value = null; picked.value = null; cluster.value = places; if (list.value) list.value.scrollTop = 0; }
+  else select(places[0].location.skillId, places[0].location.id);
   setOpen(true);
-  revealSelected(keyboard);
 }
-function showDetails(id: number) {
-  selectedId.value = selectedId.value === id ? null : id;
-  keepPreview(); preview.value = null;
+
+// ---------- Notices ----------
+const { notice, show: showNotice, dismiss: dismissNotice } = useNotice<{ title: string; detail: string }>(() => 8000);
+/**
+ * A capture adds a skill and keeps all others. Loading, a character switch and a late read of the
+ * previous character change the learned skills in other ways, so they never announce one.
+ */
+watch([character, known], ([key, now], [oldKey, before]) => {
+  if (!now || !before || key !== oldKey || !loaded.value) return;
+  const gained = [...now.unlocked].filter((id) => !before.unlocked.has(id));
+  if (!gained.length || gained.length > 3 || [...before.unlocked].some((id) => !now.unlocked.has(id))) return;
+  const done = gained.filter((id) => listed(id)).at(-1);
+  if (done === undefined) return;
+  showNotice({ title: `${skill(done).name} learned`, detail: next.value
+    ? `Next on your list: ${skill(next.value.location.skillId).name}, ${next.value.location.boss} in ${next.value.area}` : "Your list is done." });
+});
+
+// ---------- The window ----------
+const open = ref(false);
+function setOpen(value: boolean, keyboard = false, remember = true) {
+  if (remember && preferences.value.panelOpen !== value) updatePreferences({ panelOpen: value });
+  open.value = value; hot.value = []; tip.value = null;
+  emit("openChange", value);
+  if (keyboard) void nextTick(() => (value ? searchInput.value : trigger.value)?.focus({ preventScroll: true }));
 }
-/** Shows one skill alone; its filters stay saved and return with "Clear skill focus". */
-function focusSkill(id: number) { updatePreferences({ focusedSkill: id, mode: "browse" }); }
-function close(event?: MouseEvent) {
-  const keyboard = event ? event.detail === 0 : root.value?.contains(document.activeElement) === true;
-  setOpen(false, keyboard);
+/** Opens one skill for another Feature, such as the Build Library. */
+function find(id: number) {
+  if (!elites.value.includes(id) && !ELITE_LOCATIONS.some((entry) => entry.skillId === id)) return;
+  cluster.value = null; select(id); setOpen(true);
 }
-function toggleTrack(id: number) { void plan.change({ kind: tracked(id) ? "remove" : "track", skillId: id }); }
-function setTarget(location: EliteLocation) {
-  if (!tracked(location.skillId)) announce("Target set", "info", [`${skill(location.skillId).name} is now on your Hunt list`]);
-  void plan.change({ kind: "target", locationId: location.id });
+function close(event?: MouseEvent) { setOpen(false, event ? event.detail === 0 : root.value?.contains(document.activeElement) === true); }
+function back() {
+  if (classes.value?.close()) return;
+  if (selected.value !== null) leaveDetail();
+  else if (cluster.value) cluster.value = null;
+  else if (search.value) search.value = "";
+  else close();
 }
-function useAutomaticTarget() { void plan.change({ kind: "target", locationId: null }); }
-function removeCaptured() { void plan.change({ kind: "remove-skills", skillIds: huntDone.value.map(entry => entry.skill.id) }); }
-function chooseMissionMarkers(mode: EliteMissionMapMarkers) { void props.setMissionMarkers?.(mode); }
-const detailLocations = (id: number) => ELITE_LOCATIONS.filter((entry) => entry.skillId === id)
-  .sort((a, b) => Number(isTarget(b)) - Number(isTarget(a)) || Number(b.mapId === props.view.mapId) - Number(a.mapId === props.view.mapId) || a.boss.localeCompare(b.boss));
-/** Profession · attribute · area (or boss count), as the skill reads in the game's skills window. */
-const rowMeta = (value: SkillPresentation, locations: readonly EliteLocation[]) => [
-  value.profession ? PROFESSIONS[value.profession].name : null, value.attribute ? attributeLabel(value.attribute) : null,
-  locations.length === 1 ? guildWarsMapName(locations[0]!.mapId) : `${locations.length} bosses`,
-].filter(Boolean).join(" · ");
-const myClasses = computed(() => party.value.player?.professions?.filter((value): value is Profession => value !== null).join("/") ?? "");
-watch(character, () => { selectedId.value = null; preview.value = null; dismissNotice(); setOpen(false, false, false); });
+watch(search, () => { cluster.value = null; if (list.value) list.value.scrollTop = 0; });
+watch(character, () => {
+  selected.value = null; picked.value = null; cluster.value = null; search.value = ""; openContinent.value = null; actionProblem.value = "";
+  dismissNotice(); setOpen(false, false, false);
+});
 watch([() => Boolean(props.view.world), loaded], ([world, isReady], [previous]) => {
   if (!world && previous) setOpen(false, false, false);
   else if (world && isReady) setOpen(preferences.value.panelOpen, false, false);
 });
-watch(() => props.view.mission, (value, previous) => {
-  if (!value && previous) { preview.value = null; if (!props.view.world) setOpen(false, false, false); }
+watch(() => props.view.mission, (value, previous) => { if (!value && previous && !props.view.world) setOpen(false, false, false); });
+const viewport = ref({ width: window.innerWidth, height: window.innerHeight });
+function measure() { viewport.value = { width: window.innerWidth, height: window.innerHeight }; }
+onMounted(() => window.addEventListener("resize", measure));
+onBeforeUnmount(() => { window.removeEventListener("resize", measure); plan.dispose(); });
+const corner = computed(() => {
+  const box = props.view.world?.box;
+  return box ? { top: `${Math.max(12, box.top + 12)}px`, right: `${Math.max(12, viewport.value.width - box.left - box.width + 12)}px` } : { top: "16px", right: "16px" };
 });
-onBeforeUnmount(() => { keepPreview(); plan.dispose(); });
-defineExpose({ find, close, pointer, activate });
+/** Most of the window, and always inside the map, so the map's own controls below stay free. */
+const panelStyle = computed(() => {
+  const box = props.view.world?.box;
+  const room = Math.min(box ? box.height - 24 : Infinity, viewport.value.height - (box ? Math.max(12, box.top + 12) : 16) - 16);
+  return { ...corner.value, height: `${Math.max(0, Math.min(room, Math.max(440, viewport.value.height * 0.8)))}px` };
+});
+/** The area's list stands beside the Mission Map, on the side with more room. */
+const legendStyle = computed(() => {
+  const box = props.view.mission!.box;
+  const right = viewport.value.width - box.left - box.width;
+  const top = `${Math.max(8, box.top)}px`;
+  return box.left >= right ? { top, right: `${viewport.value.width - box.left + 8}px` } : { top, left: `${box.left + box.width + 8}px` };
+});
+const legendFits = computed(() => {
+  const box = props.view.mission?.box;
+  return !!box && Math.max(box.left, viewport.value.width - box.left - box.width) >= 260;
+});
+defineExpose({ find, close, back, pointer, activate });
 </script>
 <template>
-  <div ref="root" class="elite-skills-root" @keydown.esc="dismissPreview">
-    <div v-if="view.world && !open" class="ui-frame elite-map-summary" :style="panelPosition">
-      <button ref="mapTrigger" class="ui-button elite-map-trigger" aria-label="Open Elite skills planner" title="Open Elite skills planner" :aria-expanded="false" @click="browse">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 9-8 9-8-9Z"/></svg>
-      </button>
-      <div class="ui-segment elite-view-switch" role="group" aria-label="Elite markers on this map">
-        <button :aria-pressed="preferences.mode === 'tracked'" :disabled="!ready" title="Your Hunt list" :aria-label="`Hunt list, ${huntDone.length} of ${hunt.length} captured`" @click="showView('tracked')">Hunt <small>{{ huntDone.length }}/{{ hunt.length }}</small></button>
-        <button :aria-pressed="preferences.mode === 'browse'" :disabled="!ready" title="Everything the planner filters match" :aria-label="`All matches, ${matchingSkills.length} skills`" @click="showView('browse')">All <small>{{ matchingSkills.length }}</small></button>
-      </div>
-      <span v-if="problem" class="elite-summary-problem" role="alert" :title="loaded ? 'Changes are not saved. Open the planner to retry.' : 'Your setup could not load. Open the planner to retry.'"
-        :aria-label="loaded ? 'Changes are not saved. Open the planner to retry.' : 'Your setup could not load. Open the planner to retry.'">!</span>
-    </div>
-    <section v-if="open" class="ui-frame elite-panel" :data-resizing="resizing || undefined" :style="panelStyle" aria-label="Elite skills">
-      <header class="ui-panel-head">
-        <h2>Elite skills</h2>
-        <span v-if="myClasses" class="elite-classes" title="This character's professions">{{ myClasses }}</span>
-        <button class="ui-button" aria-label="Hide Elite skills" @click="close">Hide</button>
+  <div ref="root" class="elite-skills-root">
+    <button v-if="view.world && !open" ref="trigger" class="ui-button elite-open" :style="corner" :aria-expanded="false"
+      :title="problem ? 'Your list has a problem. Open to see it.' : 'Open the elite skill planner'" @click="setOpen(true, $event.detail === 0)">Elite skills<template v-if="openList.length"> · {{ openList.length }} on my list</template><span v-if="problem" role="alert" aria-label="Your list has a problem. Open to see it."> !</span></button>
+    <section v-if="open" class="ui-frame elite-panel" :style="panelStyle" aria-label="Elite skills">
+      <header class="elite-head">
+        <button v-if="selectedRoute" ref="backButton" class="ui-link elite-back" @click="leaveDetail">‹ Back to list</button>
+        <template v-else>
+          <h2 class="ui-panel-title">Elite skills</h2>
+          <span v-if="known && preferences.mode === 'browse'" class="elite-count">{{ learnedCount }} of {{ inClasses.length }} learned</span>
+        </template>
+        <button class="ui-window-close" aria-label="Hide Elite skills" @click="close">×</button>
       </header>
-      <div class="elite-view-bar">
-        <div class="ui-segment elite-view-switch" data-fill role="group" aria-label="Planner view">
-          <button :aria-pressed="preferences.mode === 'browse'" :disabled="!ready" :aria-label="`All matches, ${matchingSkills.length} skills`" @click="showView('browse')">All matches <small>{{ matchingSkills.length }}</small></button>
-          <button :aria-pressed="preferences.mode === 'tracked'" :disabled="!ready" :aria-label="`Hunt list, ${huntDone.length} of ${hunt.length} captured`" @click="showView('tracked')">Hunt list <small>{{ huntDone.length }}/{{ hunt.length }}</small></button>
-        </div>
-      </div>
-      <div v-if="notice" class="elite-notice elite-notice-inline" :data-kind="notice.kind" role="status">
-        <strong>{{ notice.title }}</strong>
-        <span v-for="detail in notice.details" :key="detail">{{ detail }}</span>
-        <button class="ui-button elite-preview-close" aria-label="Dismiss" @click="dismissNotice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
-      </div>
       <div v-if="problem" class="elite-message" role="alert">
         <p>{{ problem }}</p><button class="ui-button" :disabled="busy" @click="plan.retry">Retry</button>
         <button v-if="loaded" class="ui-link" @click="plan.dismissError">Restore saved setup</button>
       </div>
-      <p v-if="wikiProblem" class="elite-message" role="alert">{{ wikiProblem }}</p>
+      <p v-if="actionProblem" class="elite-message" role="alert">{{ actionProblem }}</p>
       <div v-if="catalogueProblem" class="elite-message" role="status"><p>{{ catalogueProblem }}</p><button class="ui-link" @click="reloadSkills">Reload skills</button></div>
-      <p v-if="catalogueVersion === 0 && !catalogueProblem" class="elite-save-state" role="status">Loading skill details…</p>
-      <p v-if="!view.characterKey" class="elite-message">Select a PvE character to build a Hunt list. You can still browse.</p>
-      <div class="ui-scroll elite-panel-content">
-        <div v-if="preferences.mode === 'browse' && preferences.focusedSkill === null" class="elite-filter-panel"><EliteFilters ref="filters" :preferences="preferences" :disabled="!ready"
-          :my-professions="party.player?.professions ?? null" :learned-available="!!party.characterSkills" @change="updatePreferences" /></div>
-        <div class="elite-results-heading">
-          <span v-if="preferences.mode === 'browse' && preferences.focusedSkill !== null">One skill shown · <button class="ui-link" :disabled="!ready" @click="updatePreferences({ focusedSkill: null })">Clear skill focus</button></span>
-          <span v-else-if="preferences.mode === 'browse'">{{ matchingSkills.length }} {{ matchingSkills.length === 1 ? 'skill' : 'skills' }}<template v-if="filtered"> · <button class="ui-link" :disabled="!ready" @click="clearFilters">Clear filters</button></template></span>
-          <span v-if="busy" role="status">{{ loaded ? 'Saving…' : 'Loading setup…' }}</span>
+      <p v-if="!character" class="elite-message">Select a PvE character to keep a list. You can still browse.</p>
+
+      <EliteDetail v-if="selectedRoute" :key="selectedRoute.location.skillId" :skill="skill(selectedRoute.location.skillId)" :rank="rankOf(skill(selectedRoute.location.skillId))"
+        :route="selectedRoute" :bosses="routes.bosses(selectedRoute.location.skillId)" :listed="listed(selectedRoute.location.skillId)" :learned="learned(selectedRoute.location.skillId)"
+        :disabled="blocked" :can-travel="canTravel(selectedRoute)" :travelling="travelling" @travel="goTo(selectedRoute.outpost!)"
+        @toggle="toggle(selectedRoute.location.skillId, selectedRoute)" @boss="chooseBoss" @wiki="showWiki(selectedRoute!.location, $event)" />
+
+      <div v-show="!selectedRoute" class="elite-lists">
+        <div class="ui-segment elite-tabs" data-fill role="group" aria-label="Planner view">
+          <button :aria-pressed="preferences.mode === 'browse'" :disabled="!ready" @click="showTab('browse')">Find skills</button>
+          <button :aria-pressed="preferences.mode === 'tracked'" :disabled="!ready" @click="showTab('tracked')">My list<template v-if="openList.length"> ({{ openList.length }})</template></button>
         </div>
-        <div class="elite-results">
-          <template v-for="section in (preferences.mode === 'browse' ? [{ key: 'all', title: '', entries: matchingSkills }] : [{ key: 'open', title: `To capture · ${huntOpen.length}`, entries: huntOpen }, { key: 'done', title: `Captured · ${huntDone.length}`, entries: huntDone }])" :key="section.key">
-            <h3 v-if="section.title && section.entries.length" class="ui-section-heading elite-section-title">{{ section.title }}</h3>
-            <div v-for="result in section.entries" :key="result.skill.id" class="elite-result" :data-expanded="selectedId === result.skill.id" :data-captured="captured(result.skill.id) || undefined">
-              <div class="elite-result-heading">
-                <button class="elite-result-main" :data-skill-id="result.skill.id" :aria-expanded="selectedId === result.skill.id" :aria-controls="`elite-detail-${result.skill.id}`"
-                  :aria-describedby="preview?.location.skillId === result.skill.id ? 'elite-skill-preview' : undefined" @click="showDetails(result.skill.id)" @pointerenter="inspectRow(detailLocations(result.skill.id)[0]!, $event)" @pointerleave="hidePreview" @focus="inspectRow(detailLocations(result.skill.id)[0]!, $event)" @blur="hidePreview">
-                  <span class="ui-slot elite-skill-icon" :data-profession="result.skill.profession" data-elite><img v-if="result.skill.iconUrl" :src="result.skill.iconUrl" alt="" draggable="false"><span v-else>{{ result.skill.profession?.slice(0, 1) ?? '?' }}</span></span>
-                  <span class="elite-result-label">
-                    <span class="elite-result-title"><strong>{{ result.skill.name }}</strong>
-                      <span v-if="result.locations.some(isTarget)" class="elite-tag" data-kind="target">Target</span>
-                      <span v-if="captured(result.skill.id)" class="elite-tag" data-kind="captured">✓ Captured</span>
-                      <span v-else-if="result.locations.some(entry => entry.mapId === view.mapId)" class="elite-tag" data-kind="here">In this area</span>
-                    </span>
-                    <small>{{ rowMeta(result.skill, result.locations) }}</small></span>
-                </button>
-                <button class="ui-button elite-track-button" :aria-label="`Hunt ${result.skill.name}`" :title="tracked(result.skill.id) ? 'On your Hunt list · click to remove' : 'Add to Hunt list'" :aria-pressed="tracked(result.skill.id)" :disabled="blocked" @click="toggleTrack(result.skill.id)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9Z" /></svg></button>
-              </div>
-              <div v-if="selectedId === result.skill.id" :id="`elite-detail-${result.skill.id}`" class="elite-inline-detail">
-                <SkillDetails :skill="result.skill" :rank="rankOf(result.skill)" />
-                <h3 class="ui-section-heading">Capture from</h3>
-                <EliteCaptureLocation v-for="location in detailLocations(result.skill.id)" :key="location.id" :location="location" :active="isTarget(location)" :here="location.mapId === view.mapId"
-                  :learned="captured(result.skill.id)" :disabled="blocked" @target="setTarget(location)" @wiki="showWiki(location, 'boss')" />
-                <div class="elite-detail-links"><button v-if="preferences.mode === 'browse' && preferences.focusedSkill === null" class="ui-link" :disabled="!ready" @click="focusSkill(result.skill.id)">Show only this skill</button>
-                  <button class="ui-link" @click="showWiki(result.locations[0]!, 'skill')">Skill wiki</button></div>
-              </div>
+        <div v-show="preferences.mode === 'browse'" class="elite-tools">
+          <label class="ui-input-group">
+            <svg class="ui-search-glyph" viewBox="0 0 20 20" aria-hidden="true" v-html="SEARCH_GLYPH"></svg>
+            <input ref="searchInput" v-model="search" type="search" maxlength="200" placeholder="Skill, boss or area" aria-label="Search skill, boss or area" autocomplete="off">
+          </label>
+          <div class="elite-filter-line">
+            <EliteClasses ref="classes" :selected="selectedClasses" :mine="mine" :disabled="!ready" @mine="updatePreferences({ professions: { kind: 'mine' } })"
+              @all="updatePreferences({ professions: { kind: 'all' } })" @custom="updatePreferences({ professions: { kind: 'custom', values: $event } })" />
+            <div class="ui-segment" role="group" aria-label="Learned status">
+              <button v-for="[value, label] in SHOW" :key="value" :aria-pressed="shown === value" :disabled="!ready || (!known && value !== 'any')" @click="updatePreferences({ learned: value })">{{ label }}</button>
+            </div>
+          </div>
+          <p v-if="character && !known" class="elite-support">Can’t read this character’s learned skills yet. Showing all skills.</p>
+        </div>
+        <div ref="list" class="ui-scroll elite-list" tabindex="-1">
+          <div v-if="catalogueVersion === 0 && !catalogueProblem" class="ui-empty" role="status"><span class="ui-skeleton" aria-hidden="true"></span><p>Loading skill details…</p></div>
+
+          <template v-else-if="cluster">
+            <div class="elite-area"><h3>{{ cluster.length }} skills at this spot</h3><button class="ui-link" @click="cluster = null">Show all</button></div>
+            <EliteRow v-for="route in cluster" :key="route.location.id" :minutes="minutes(route)" :skill="skill(route.location.skillId)" :route="route" :listed="listed(route.location.skillId)" :learned="learned(route.location.skillId)" :disabled="blocked"
+              @select="select(route.location.skillId, route.location.id, $event)" @toggle="toggle(route.location.skillId, route)" @hover="hot = $event ? [route.location.id] : []" />
+          </template>
+
+          <template v-else-if="preferences.mode === 'tracked'">
+            <div v-if="!openList.length" class="ui-empty">
+              <strong>Your list is empty</strong><p>Click the star next to a skill to add it.</p>
+              <button class="ui-button" :disabled="!ready" @click="showTab('browse')">Find skills</button>
+            </div>
+            <div v-for="(stop, index) in stops" :key="stop.mapId" class="elite-stop" :data-next="index === 0 || undefined">
+              <div class="elite-area"><h3>{{ index + 1 }}. {{ stop.area }}</h3>
+                <button v-if="index > 0 && canTravel(stop)" class="ui-link" :disabled="travelling" :title="`Travel to ${stop.outpost!.name}`" :aria-label="`Travel to ${stop.outpost!.name}`" @click="goTo(stop.outpost!)">{{ stop.outpost!.name }} ›</button></div>
+              <p v-if="index === 0" class="elite-support elite-start">{{ startText(stop) }}</p>
+              <EliteRow v-for="route in stop.routes" :key="route.location.id" :skill="skill(route.location.skillId)" :route="route" :minutes="minutes(route, stop)" listed :learned="false" :disabled="blocked" :needs="needs(route.location.skillId)"
+                @select="select(route.location.skillId, null, $event)" @toggle="toggle(route.location.skillId)" @hover="hot = $event ? [route.location.id] : []" />
+              <button v-if="index === 0 && canTravel(stop)" class="ui-button elite-go" data-variant="primary" :disabled="travelling" @click="goTo(stop.outpost!)">Travel to {{ stop.outpost!.name }}</button>
             </div>
           </template>
-          <div v-if="preferences.mode === 'browse' && !matchingSkills.length" class="ui-empty"><strong>No elite skills match</strong><p>Try another name or fewer filters.</p><button class="ui-button" :disabled="!ready" @click="clearFilters">Clear filters</button></div>
-          <div v-if="preferences.mode === 'tracked' && !hunt.length" class="ui-empty">
-            <strong>Your Hunt list is empty</strong>
-            <p>{{ view.characterKey ? 'Use the star beside a skill in All matches to hunt it with this character.' : 'Select a PvE character to build a Hunt list.' }}</p>
-            <button class="ui-button" :disabled="!ready" @click="showView('browse')">Find elite skills</button></div>
-          <p v-if="preferences.mode === 'tracked' && huntDone.length" class="elite-clear-captured"><button class="ui-link" :disabled="blocked" @click="removeCaptured">Remove captured from Hunt list</button></p>
+
+          <template v-else>
+            <template v-for="section in sections" :key="section.id">
+              <button v-if="!section.open" class="elite-continent" @click="openContinent = section.id; list!.scrollTop = 0"><strong>{{ section.name }}</strong><small>{{ section.count }} {{ section.count === 1 ? "skill" : "skills" }}</small><span aria-hidden="true">›</span></button>
+              <template v-else>
+                <div class="elite-continent"><strong>{{ section.name }}</strong><small>{{ !section.count ? "Nothing left here for these classes" : needle ? "" : view.world && section.id !== continentHere ? "Not on the open map" : view.outposts ? "Shortest walk first" : "" }}</small></div>
+                <template v-for="stop in section.stops" :key="stop.mapId">
+                  <div class="elite-area"><h3>{{ stop.area }} <small v-if="stop.here">You are here</small></h3>
+                    <button v-if="canTravel(stop)" class="ui-link" :disabled="travelling" :title="`Travel to ${stop.outpost!.name}`" :aria-label="`Travel to ${stop.outpost!.name}`" @click="goTo(stop.outpost!)">{{ stop.outpost!.name }} ›</button></div>
+                  <EliteRow v-for="route in stop.routes" :key="route.location.id" :skill="skill(route.location.skillId)" :route="route" :minutes="minutes(route, stop)" :listed="listed(route.location.skillId)" :learned="learned(route.location.skillId)" :disabled="blocked"
+                    @select="select(route.location.skillId, null, $event)" @toggle="toggle(route.location.skillId)" @hover="hot = $event ? [route.location.id] : []" />
+                </template>
+              </template>
+            </template>
+            <div v-if="!found.length && needle" class="ui-empty"><strong>Nothing matches “{{ search.trim() }}”</strong><p>Search by skill, boss, area or attribute.</p></div>
+            <div v-else-if="!found.length" class="ui-empty">
+              <strong>{{ !selectedClasses.length ? "No class chosen" : shown === "learned" ? "No elites learned yet" : "All done for these classes" }}</strong>
+              <button v-if="selectedClasses.length < ALL_CLASSES.length" class="ui-button" :disabled="!ready" @click="updatePreferences({ professions: { kind: 'all' } })">Show every class</button>
+            </div>
+          </template>
         </div>
       </div>
-      <footer class="elite-panel-footer">
-        <div v-if="target" class="elite-current-target">
-          <span><strong>Target: {{ target.location.boss }}</strong> · {{ skill(target.location.skillId).name }}</span>
-          <small>{{ target.automatic ? 'Chosen for you · ' : '' }}{{ targetMessage }}<template v-if="!target.automatic"> · <button class="ui-link" :disabled="blocked" @click="useAutomaticTarget">Use automatic target</button></template></small>
-        </div>
-        <p v-else class="elite-support">{{ targetMessage }}</p>
-        <div class="elite-mission-markers"><span>Mission Map shows</span>
-          <div class="ui-segment" role="group" aria-label="Mission Map shows">
-            <button v-for="mode in ELITE_MISSION_MAP_MARKERS" :key="mode" :aria-pressed="view.missionMarkers === mode" :disabled="!setMissionMarkers" @click="chooseMissionMarkers(mode)">{{ ELITE_MISSION_MAP_MARKER_SHORT_LABELS[mode] }}</button>
-          </div>
-        </div>
-      </footer>
-      <button ref="resizeGrip" class="elite-panel-resize" aria-label="Resize Elite skills height" title="Drag to resize · Arrow keys adjust height" :disabled="!ready"><span aria-hidden="true"></span></button>
     </section>
-    <aside v-if="preview" id="elite-skill-preview" ref="previewElement" class="ui-frame elite-preview" :data-keyboard="preview.keyboard ? '' : undefined" @pointerenter="enterPreview" @pointerleave="leavePreview" @focusin="keepPreview" @focusout="leavePreviewFocus" :style="{ left: `${preview.x}px`, top: `${preview.y}px`, maxHeight: `min(520px, calc(100dvh - ${preview.y + 8}px))` }" :role="preview.pinned || preview.nearby.length > 1 ? 'region' : 'tooltip'" :aria-label="preview.pinned ? `${skill(preview.location.skillId).name} capture location` : preview.nearby.length > 1 ? 'Nearby elite skills' : undefined">
-      <div v-if="preview.pinned" class="elite-preview-actions">
-        <button class="ui-button" :disabled="blocked || captured(preview.location.skillId) || (isTarget(preview.location) && !target?.automatic)" @click="setTarget(preview.location)">{{ captured(preview.location.skillId) ? '✓ Learned' : isTarget(preview.location) ? target?.automatic ? 'Keep as target' : '✓ Target' : 'Set target' }}</button>
-        <button class="ui-button" :aria-pressed="tracked(preview.location.skillId)" :aria-label="`Hunt ${skill(preview.location.skillId).name}`" :disabled="blocked" @click="toggleTrack(preview.location.skillId)">{{ tracked(preview.location.skillId) ? '★ Hunting' : '☆ Hunt' }}</button>
-        <button class="ui-link" @click="selectLocation(preview.location)">Planner</button>
-        <button class="ui-button elite-preview-close" aria-label="Close capture details" title="Close · Esc" @click="unpin"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+
+    <aside v-if="view.mission && view.missionMarkers && !view.world && !open && areaHasElites && ready && legendFits" class="ui-frame elite-legend" :style="legendStyle" aria-label="Elites in this area">
+      <h3>Elites here</h3>
+      <div v-for="route in areaRoutes.slice(0, LEGEND_ROWS)" :key="route.location.id" class="elite-legend-row">
+        <img v-if="skill(route.location.skillId).iconUrl" :src="skill(route.location.skillId).iconUrl!" alt="" draggable="false">
+        <span><strong>{{ skill(route.location.skillId).name }}<i v-if="listed(route.location.skillId)" title="On my list"> ★</i></strong>
+          <small>{{ route.location.boss }}<template v-if="route.location.points.length > 1"> · one of {{ route.location.points.length }} spots</template><template v-if="route.caveat"> · <span class="elite-caveat">{{ route.caveat }}</span></template></small></span>
       </div>
-      <div class="ui-scroll elite-preview-content">
-        <div v-if="nearbySkills.length > 1" class="elite-nearby">
-          <span class="elite-field-label">Nearby skills · Click to open</span>
-          <div class="elite-nearby-choices" role="group" aria-label="Nearby capture locations">
-            <button v-for="location in nearbySkills" :key="location.skillId" class="elite-nearby-choice"
-              :data-previewed="preview.location.skillId === location.skillId ? '' : undefined"
-              :aria-label="`${skill(location.skillId).name} — ${location.boss} · ${guildWarsMapName(location.mapId)}`"
-              @pointerenter="previewNearby(location)" @focus="previewNearby(location)" @click="selectLocation(location, $event.detail === 0)">
-              <img v-if="skill(location.skillId).iconUrl" :src="skill(location.skillId).iconUrl!" alt="" draggable="false">
-              <span v-else aria-hidden="true">{{ skill(location.skillId).name.split(' ').map(part => part[0]).join('').slice(0, 3) }}</span>
-            </button>
-          </div>
-        </div>
-        <SkillDetails :skill="skill(preview.location.skillId)" :rank="rankOf(skill(preview.location.skillId))">
-          <template #context><div class="elite-preview-where">
-            <p><strong>{{ preview.location.boss }}</strong> · {{ guildWarsMapName(preview.location.mapId) }}<template v-if="preview.location.mapId === view.mapId"> · in this area</template></p>
-            <p v-if="preview.location.points.length > 1" class="elite-support" title="Known spawn references, not live boss positions">{{ preview.location.points.length }} possible positions · spawns at one of them</p>
-            <p v-else-if="!preview.location.points.length" class="elite-support">Position unknown. Use the notes.</p>
-            <p v-if="preview.location.note" class="elite-location-note">{{ preview.location.note }}</p>
-            <p class="elite-preview-status">
-              <span v-if="captured(preview.location.skillId)" data-kind="captured">✓ Captured by this character</span>
-              <span v-else-if="isTarget(preview.location)" data-kind="target">◆ Target{{ target?.automatic ? ' · chosen for you' : '' }}</span>
-              <span v-else-if="tracked(preview.location.skillId)" data-kind="target">★ On your Hunt list</span>
-              <span v-else-if="learned(preview.location.skillId) === 'not-learned'">Not learned yet</span>
-              <span v-if="otherBosses(preview.location)"> · {{ otherBosses(preview.location) }} other {{ otherBosses(preview.location) === 1 ? 'boss has' : 'bosses have' }} it</span>
-            </p>
-          </div></template>
-        </SkillDetails>
-        <p v-if="preview.fromMap && !preview.pinned" class="elite-preview-hint">Click the marker for actions</p>
-      </div>
+      <p v-if="areaRoutes.length > LEGEND_ROWS">and {{ areaRoutes.length - LEGEND_ROWS }} more on the map</p>
+      <p v-else-if="!areaRoutes.length">None left here for your classes.</p>
     </aside>
-    <!-- With the planner open the notice joins it, so it never covers the planner; otherwise it floats. -->
-    <div v-if="notice && !open" class="ui-frame elite-notice" :data-kind="notice.kind" role="status">
-      <strong>{{ notice.title }}</strong>
-      <span v-for="detail in notice.details" :key="detail">{{ detail }}</span>
-      <button class="ui-button elite-preview-close" aria-label="Dismiss" @click="dismissNotice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+
+    <div v-if="tip" class="ui-frame elite-tip" role="tooltip" :style="tip.style">
+      <template v-if="tip.routes.length > 1">
+        <strong>{{ tip.routes.length }} skills here</strong>
+        <small v-for="route in tip.routes.slice(0, 5)" :key="route.location.id">{{ skill(route.location.skillId).name }}</small>
+        <small v-if="tip.routes.length > 5">and {{ tip.routes.length - 5 }} more</small>
+      </template>
+      <template v-else v-for="route in tip.routes" :key="route.location.id">
+        <strong>{{ skill(route.location.skillId).name }}</strong>
+        <small>{{ route.location.boss }} · {{ route.area }}</small>
+        <small v-if="route.location.points.length > 1">Appears at one of {{ route.location.points.length }} spots</small>
+        <small v-if="route.caveat" class="elite-caveat">{{ route.caveat }}</small>
+      </template>
+    </div>
+
+    <div v-if="notice" class="ui-frame elite-notice" role="status">
+      <strong>{{ notice.title }}</strong><span>{{ notice.detail }}</span>
+      <button class="ui-window-close" aria-label="Dismiss" @click="dismissNotice">×</button>
     </div>
   </div>
 </template>

@@ -358,23 +358,33 @@ export function progressTravelTarget(item: ProgressItem, inputs: ProgressInputs)
   }
   const from = item.position;
   if (from === null) return null;
-  const catalogue = progressCatalogue(inputs.progress.areas);
-  let best: ProgressItem | null = null;
-  let distance = Infinity;
-  for (const campaign of PROGRESS_CAMPAIGNS) {
-    for (const outpost of catalogue[campaign.id].outposts) {
-      const to = outpost.position;
-      if (to === null || to.continent !== from.continent || !hasProgressBit(unlocked, outpost.mapId)) continue;
-      const next = (to.x - from.x) ** 2 + (to.y - from.y) ** 2;
-      if (next < distance) {
-        distance = next;
-        best = outpost;
-      }
-    }
-  }
+  const best = nearestOutpost(unlockedOutposts(inputs.progress.areas, unlocked), from);
   return best === null ? null : Object.freeze({
     mapId: best.mapId, name: best.name, nearest: true, here: best.mapId === current,
   });
+}
+
+/** An outpost this character can travel to, at its place on the world map. */
+export type UnlockedOutpost = Readonly<{ mapId: number; name: string; continent: number; x: number; y: number }>;
+
+export function unlockedOutposts(areas: readonly AreaRow[], unlocked: ProgressBits): readonly UnlockedOutpost[] {
+  const catalogue = progressCatalogue(areas);
+  return PROGRESS_CAMPAIGNS.flatMap((campaign) => catalogue[campaign.id].outposts).flatMap(({ mapId, name, position }) =>
+    position !== null && hasProgressBit(unlocked, mapId) ? [Object.freeze({ mapId, name, ...position })] : []);
+}
+
+/** The outpost nearest a world-map position, in a straight line on the same continent. */
+export function nearestOutpost(
+  outposts: readonly UnlockedOutpost[], from: Readonly<{ continent: number; x: number; y: number }>,
+): UnlockedOutpost | null {
+  let best: UnlockedOutpost | null = null;
+  let distance = Infinity;
+  for (const outpost of outposts) {
+    if (outpost.continent !== from.continent) continue;
+    const next = (outpost.x - from.x) ** 2 + (outpost.y - from.y) ** 2;
+    if (next < distance) { distance = next; best = outpost; }
+  }
+  return best;
 }
 
 /**

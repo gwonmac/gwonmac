@@ -14,19 +14,14 @@ export type EliteProfessionFilter = Readonly<{ kind: "all" | "mine" }>
 export const ELITE_LEARNED_FILTERS = ["missing", "learned", "any"] as const;
 export type EliteLearnedFilter = typeof ELITE_LEARNED_FILTERS[number];
 export type EliteViewPreferences = Readonly<{
-  search: string;
   professions: EliteProfessionFilter;
-  region: EliteRegion | "";
   learned: EliteLearnedFilter;
+  /** "tracked" is My list. */
   mode: "browse" | "tracked";
-  worldMap: boolean;
   panelOpen: boolean;
-  panelHeightRatio: number;
-  focusedSkill: number | null;
 }>;
 export const DEFAULT_ELITE_VIEW: EliteViewPreferences = Object.freeze({
-  search: "", professions: Object.freeze({ kind: "all" }), region: "",
-  learned: "missing", mode: "browse", worldMap: true, panelOpen: false, panelHeightRatio: 0.8, focusedSkill: null,
+  professions: Object.freeze({ kind: "mine" }), learned: "missing", mode: "browse", panelOpen: false,
 });
 export type EliteLocation = Readonly<{
   id: string;
@@ -37,21 +32,32 @@ export type EliteLocation = Readonly<{
   /** Absolute world-map coordinates. Empty means no usable boss position. */
   points: readonly (readonly [number, number])[];
   note: string | null;
+  /** Foo's reviewed easy way to this boss; absent when another boss is the easier one. */
+  capture?: EliteCapture;
+  /** The boss walks this closed loop, in order; `points` then holds the one place to mark. */
+  loop?: readonly (readonly [number, number])[];
+}>;
+export type EliteCapture = Readonly<{
+  /** The outpost the walk starts from; null for a mission or dungeon, which starts at itself. */
+  from: number | null;
+  kind: "walk" | "mission" | "dungeon";
+  /** The way in compass ranges, past every place the boss may be; null when not measured. */
+  ranges: number | null;
 }>;
 export type EliteTracking = Readonly<{
+  /** My list: the skills this character wants to capture, in the order they were added. */
   skills: readonly number[];
-  activeLocation: string | null;
+  /** The bosses the player chose over the suggested one: at most one for each skill on the list. */
+  bosses: readonly string[];
   view: EliteViewPreferences;
 }>;
 export const EMPTY_ELITE_TRACKING: EliteTracking = Object.freeze({
-  skills: Object.freeze([]), activeLocation: null, view: DEFAULT_ELITE_VIEW,
+  skills: Object.freeze([]), bosses: Object.freeze([]), view: DEFAULT_ELITE_VIEW,
 });
 export type EliteChange =
   | Readonly<{ kind: "track" | "remove"; skillId: number }>
-  /** A null location returns to the automatic target. */
-  | Readonly<{ kind: "target"; locationId: string | null }>
-  /** Removes several skills in one save, such as every captured Hunt list skill. */
-  | Readonly<{ kind: "remove-skills"; skillIds: readonly number[] }>
+  /** Chooses the boss to capture a skill from, and puts the skill on the list. */
+  | Readonly<{ kind: "boss"; locationId: string }>
   | Readonly<{ kind: "view"; view: EliteViewPreferences }>;
 export type EliteUpdate = Readonly<{ characterKey: TravelCharacterKey; change: EliteChange }>;
 
@@ -66,37 +72,32 @@ function exact(value: Record<string, unknown>, keys: readonly string[]): void {
     throw new TypeError("Elite tracking contains unexpected fields");
   }
 }
-export function parseEliteView(value: unknown): EliteViewPreferences {
-  const input = object(value);
-  // Older files store the two-way `hideLearned` switch instead of `learned`.
-  const keys = ["search", "professions", "region", "learned" in input ? "learned" : "hideLearned", "mode", "worldMap", "panelOpen", "focusedSkill"];
-  exact(input, "panelHeightRatio" in input ? [...keys, "panelHeightRatio"] : keys);
-  const learned = "learned" in input ? ELITE_LEARNED_FILTERS.find(value => value === input.learned)
-    : typeof input.hideLearned === "boolean" ? input.hideLearned ? "missing" : "any" : undefined;
-  const panelHeightRatio = "panelHeightRatio" in input ? input.panelHeightRatio : DEFAULT_ELITE_VIEW.panelHeightRatio;
-  const filter = object(input.professions);
-  let professions: EliteProfessionFilter;
+function parseProfessions(value: unknown): EliteProfessionFilter {
+  const filter = object(value);
   if (filter.kind === "all" || filter.kind === "mine") {
     exact(filter, ["kind"]);
-    professions = { kind: filter.kind };
-  } else if (filter.kind === "custom") {
-    exact(filter, ["kind", "values"]);
-    if (!Array.isArray(filter.values) || filter.values.length > 10
-      || !filter.values.every((value: unknown): value is Profession => typeof value === "string" && Object.hasOwn(PROFESSIONS, value))
-      || new Set(filter.values).size !== filter.values.length) throw new TypeError("Invalid professions");
-    professions = { kind: "custom", values: Object.freeze([...filter.values]) };
-  } else throw new TypeError("Invalid profession filter");
-  const region = input.region === "" ? "" : ELITE_REGIONS.find(region => region === input.region);
-  if (typeof input.search !== "string" || input.search.length > 200
-    || typeof panelHeightRatio !== "number" || !Number.isFinite(panelHeightRatio) || panelHeightRatio < 0.2 || panelHeightRatio > 1
-    || region === undefined
-    || learned === undefined || typeof input.worldMap !== "boolean" || typeof input.panelOpen !== "boolean"
-    || (input.mode !== "browse" && input.mode !== "tracked")
-    || (input.focusedSkill !== null && (typeof input.focusedSkill !== "number" || !Number.isSafeInteger(input.focusedSkill)
-      || input.focusedSkill < 1 || input.focusedSkill > 10_000))) throw new TypeError("Invalid map preferences");
-  return Object.freeze({ search: input.search, professions: Object.freeze(professions),
-    region, learned, mode: input.mode,
-    worldMap: input.worldMap, panelOpen: input.panelOpen, panelHeightRatio, focusedSkill: input.focusedSkill });
+    return Object.freeze({ kind: filter.kind });
+  }
+  if (filter.kind !== "custom") throw new TypeError("Invalid profession filter");
+  exact(filter, ["kind", "values"]);
+  if (!Array.isArray(filter.values) || filter.values.length > 10
+    || !filter.values.every((value: unknown): value is Profession => typeof value === "string" && Object.hasOwn(PROFESSIONS, value))
+    || new Set(filter.values).size !== filter.values.length) throw new TypeError("Invalid professions");
+  return Object.freeze({ kind: "custom", values: Object.freeze([...filter.values]) });
+}
+export function parseEliteView(value: unknown): EliteViewPreferences {
+  const input = object(value);
+  let professions = parseProfessions(input.professions);
+  let learned = ELITE_LEARNED_FILTERS.find((filter) => filter === input.learned);
+  if ("panelOpen" in input && "focusedSkill" in input) {
+    // Files before My list also hold a search, region, focus and panel height, which the planner
+    // no longer keeps. Their default was every class, so "all" was never a choice.
+    if (professions.kind === "all") professions = DEFAULT_ELITE_VIEW.professions;
+    if (typeof input.hideLearned === "boolean") learned = input.hideLearned ? "missing" : "any";
+  } else exact(input, ["professions", "learned", "mode", "panelOpen"]);
+  if (learned === undefined || typeof input.panelOpen !== "boolean"
+    || (input.mode !== "browse" && input.mode !== "tracked")) throw new TypeError("Invalid map preferences");
+  return Object.freeze({ professions, learned, mode: input.mode, panelOpen: input.panelOpen });
 }
 export function parseEliteCharacter(value: unknown): Readonly<{ characterKey: TravelCharacterKey }> {
   const input = object(value);
@@ -119,69 +120,47 @@ export function parseEliteUpdate(value: unknown): EliteUpdate {
       || change.skillId < 1 || change.skillId > 10_000) throw new TypeError("Invalid skill");
     return { characterKey, change: { kind: change.kind, skillId: change.skillId } };
   }
-  if (change.kind === "target") {
+  if (change.kind === "boss") {
     exact(change, ["kind", "locationId"]);
-    if (change.locationId !== null && (typeof change.locationId !== "string" || !/^[a-f0-9]{16}$/u.test(change.locationId))) {
-      throw new TypeError("Invalid capture location");
-    }
-    return { characterKey, change: { kind: "target", locationId: change.locationId } };
-  }
-  if (change.kind === "remove-skills") {
-    exact(change, ["kind", "skillIds"]);
-    const ids: unknown = change.skillIds;
-    if (!Array.isArray(ids) || ids.length < 1 || ids.length > 500 || new Set(ids).size !== ids.length
-      || !ids.every((id: unknown) => typeof id === "number" && Number.isSafeInteger(id) && id >= 1 && id <= 10_000)) throw new TypeError("Invalid skills");
-    return { characterKey, change: { kind: "remove-skills", skillIds: Object.freeze([...ids as number[]]) } };
+    if (typeof change.locationId !== "string" || !/^[a-f0-9]{16}$/u.test(change.locationId)) throw new TypeError("Invalid capture location");
+    return { characterKey, change: { kind: "boss", locationId: change.locationId } };
   }
   throw new TypeError("Unknown tracking action");
 }
 export function parseEliteTracking(value: unknown, locations: readonly EliteLocation[]): EliteTracking {
   const input = object(value);
-  // An absent view means the player has not saved map preferences yet. The
-  // per-character missionMap switch moved to the eliteMissionMapMarkers setting;
-  // an older file keeps loading and drops it on its next save.
-  exact(input, ["skills", "activeLocation", ...("view" in input ? ["view"] : []), ...("missionMap" in input ? ["missionMap"] : [])]);
+  // Files before My list hold one target boss as `activeLocation`; the oldest also hold a
+  // per-character missionMap switch and may have no view. Each loads and is rewritten on the next save.
+  const legacy = "activeLocation" in input;
+  exact(input, ["skills", legacy ? "activeLocation" : "bosses", ...("view" in input ? ["view"] : []),
+    ...(legacy && "missionMap" in input ? ["missionMap"] : [])]);
   const view = "view" in input ? parseEliteView(input.view) : DEFAULT_ELITE_VIEW;
   const known = new Set(locations.map((location) => location.skillId));
   if (!Array.isArray(input.skills) || input.skills.length > known.size
     || input.skills.some((id: unknown) => typeof id !== "number" || !known.has(id))
-    || new Set(input.skills).size !== input.skills.length
-    || ("missionMap" in input && typeof input.missionMap !== "boolean")) throw new TypeError("Invalid tracking choices");
+    || new Set(input.skills).size !== input.skills.length) throw new TypeError("Invalid tracking choices");
   const skills: number[] = input.skills.map(Number);
-  const active = input.activeLocation;
-  if (active !== null && (typeof active !== "string" || !locations.some((location) =>
-    location.id === active && skills.includes(location.skillId)))) {
-    throw new TypeError("Active boss must belong to a tracked skill");
+  const bosses: unknown = legacy ? input.activeLocation === null ? [] : [input.activeLocation] : input.bosses;
+  if (!Array.isArray(bosses)) throw new TypeError("Invalid bosses");
+  const chosen = bosses.map((id: unknown) => locations.find((location) => location.id === id));
+  if (chosen.some((location) => !location || !skills.includes(location.skillId))
+    || new Set(chosen.map((location) => location?.skillId)).size !== chosen.length) {
+    throw new TypeError("A chosen boss must belong to its own listed skill");
   }
-  if (view.focusedSkill !== null && !known.has(view.focusedSkill)) throw new TypeError("Unknown focused skill");
-  return Object.freeze({ skills: Object.freeze(skills), activeLocation: active, view });
+  return Object.freeze({ skills: Object.freeze(skills), bosses: Object.freeze(bosses.map(String)), view });
 }
 export function changeEliteTracking(
   current: EliteTracking, change: EliteChange, locations: readonly EliteLocation[],
 ): EliteTracking {
-  if (change.kind === "view") {
-    const view = parseEliteView(change.view);
-    if (view.focusedSkill !== null && !locations.some(entry => entry.skillId === view.focusedSkill)) throw new TypeError("Unknown focused skill");
-    return { ...current, view };
-  }
-  if (change.kind === "target") {
-    if (change.locationId === null) return { ...current, activeLocation: null };
-    const location = locations.find((entry) => entry.id === change.locationId);
-    if (!location) throw new TypeError("Unknown capture location");
-    return { ...current, activeLocation: location.id,
-      skills: [...new Set([...current.skills, location.skillId])] };
-  }
-  if (change.kind === "remove-skills") {
-    const removed = new Set(change.skillIds);
-    const active = locations.find((entry) => entry.id === current.activeLocation);
-    return { ...current, skills: current.skills.filter((id) => !removed.has(id)),
-      activeLocation: active && removed.has(active.skillId) ? null : current.activeLocation };
-  }
-  if (!locations.some((entry) => entry.skillId === change.skillId)) throw new TypeError("Unknown capture skill");
-  if (change.kind === "track") return { ...current, skills: [...new Set([...current.skills, change.skillId])] };
-  const active = locations.find((entry) => entry.id === current.activeLocation);
-  return { ...current, skills: current.skills.filter((id) => id !== change.skillId),
-    activeLocation: active?.skillId === change.skillId ? null : current.activeLocation };
+  if (change.kind === "view") return { ...current, view: parseEliteView(change.view) };
+  const location = change.kind === "boss" ? locations.find((entry) => entry.id === change.locationId) : null;
+  const skillId = change.kind === "boss" ? location?.skillId : change.skillId;
+  if (skillId === undefined || !locations.some((entry) => entry.skillId === skillId)) throw new TypeError("Unknown capture skill");
+  if (change.kind === "track") return { ...current, skills: [...new Set([...current.skills, skillId])] };
+  const bosses = current.bosses.filter((id) => locations.find((entry) => entry.id === id)?.skillId !== skillId);
+  return change.kind === "boss"
+    ? { ...current, skills: [...new Set([...current.skills, skillId])], bosses: [...bosses, change.locationId] }
+    : { ...current, skills: current.skills.filter((id) => id !== skillId), bosses };
 }
 
 export function eliteContinent(region: EliteRegion): number {

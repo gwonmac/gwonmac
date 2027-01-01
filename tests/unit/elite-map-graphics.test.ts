@@ -23,7 +23,7 @@ function peer() {
     if (tag === "img") return { decode: () => new Promise(() => {}) };
     assert.equal(tag, "canvas"); const canvas = new CanvasPeer(); canvases.push(canvas); return canvas;
   } } as unknown as Document;
-  const memory = new WebAssembly.Memory({ initial: 512 });
+  const memory = new WebAssembly.Memory({ initial: 1536 });
   let next = 1024;
   const published: { surface: string; width: number; height: number; corners: number[]; quads: number[][] }[] = [];
   const hidden: string[] = [];
@@ -127,13 +127,13 @@ test("markers grow with the game's zoom, and a hovered boss's positions are join
 
 test("a full atlas keeps the target, links survive an edge target, and a context reset republishes", () => {
   const { graphics, published, view } = peer();
-  const crowd = Array.from({ length: 120 }, (_, index) => ({ ...marker(`m${index}`, 1000 + index * 3, 2100), iconUrl: `icon-${index}` }));
-  graphics.update("mission", { ...input([...crowd, { ...marker("goal", 1300, 2200, "target"), iconUrl: "goal" }]), pixelRatio: 3, zoom: 1 });
+  const crowd = Array.from({ length: 120 }, (_, index) => ({ ...marker(`m${index}`, 1000 + (index % 12) * 32, 2020 + Math.floor(index / 12) * 24), iconUrl: `icon-${index}` }));
+  graphics.update("mission", { ...input([...crowd, { ...marker("goal", 1200, 2270, "target"), iconUrl: "goal" }]), pixelRatio: 3, zoom: 1 });
   const cells = published.at(-1)!.quads.length;
   assert.ok(cells < 121, "this atlas cannot hold every look");
-  graphics.update("mission", { ...input([{ ...marker("goal", 1300, 2200, "target"), iconUrl: "goal" }]), pixelRatio: 3, zoom: 1 });
+  graphics.update("mission", { ...input([{ ...marker("goal", 1200, 2270, "target"), iconUrl: "goal" }]), pixelRatio: 3, zoom: 1 });
   const alone = published.at(-1)!.quads[0]!;
-  graphics.update("mission", { ...input([...crowd, { ...marker("goal", 1300, 2200, "target"), iconUrl: "goal" }]), pixelRatio: 3, zoom: 1 });
+  graphics.update("mission", { ...input([...crowd, { ...marker("goal", 1200, 2270, "target"), iconUrl: "goal" }]), pixelRatio: 3, zoom: 1 });
   assert.ok(published.at(-1)!.quads.some(quad => quad[0] === alone[0] && quad[1] === alone[1]), "the target keeps a cell when looks overflow");
 
   const spawn = (key: string, x: number): EliteSceneMarker => ({ ...marker(key, x, 2100, "target"), locationId: "boss" });

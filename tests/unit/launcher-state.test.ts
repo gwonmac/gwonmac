@@ -52,7 +52,7 @@ describe("launcher presentation state", () => {
     const accepted: Record<string, Record<string, unknown>> = {
       "render quality": { renderScale: 1.5 },
       "independent Compass grid": { cartographyCompassGridEnabled: true },
-      "Elite Skills": { eliteMissionMapMarkers: "all" },
+      "Elite Skills": { eliteMissionMapMarkers: false },
       "Compass range": {
         compassRangeCastEnabled: false,
         compassRangeCastOpacity: 62,

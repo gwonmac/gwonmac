@@ -928,6 +928,13 @@ const MAP_NAME_REPLACEMENTS: Readonly<Record<string, string>> = Object.freeze({
   Kilroys: "Kilroy's",
   Fronis: "Fronis'",
   Justiciars: "Justiciar's",
+  Turais: "Turai's",
+  Jokos: "Joko's",
+  Dreadnoughts: "Dreadnought's",
+  Grenths: "Grenth's",
+  Witmans: "Witman's",
+  Sorrows: "Sorrow's",
+  Rheas: "Rhea's",
   Hierophants: "Hierophant's",
   Ogdens: "Ogden's",
   Treatys: "Treaty's",
@@ -939,7 +946,8 @@ function displayMapIdentifier(identifier: string): string {
     .replace(/_pre_[Ss]earing$/, " (pre-Searing)")
     .replace(/_Level_?(\d+)$/, " (Level $1)")
     .replaceAll("__", " — ")
-    .replaceAll("_", " ");
+    .replaceAll("_", " ")
+    .replace("Shadows Passage", "Shadow's Passage");
   return withoutTechnicalSuffix.split(" ").map((word) =>
     MAP_NAME_REPLACEMENTS[word] ?? word
   ).join(" ");

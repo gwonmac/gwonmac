@@ -184,6 +184,20 @@ The import is reproducible with `scripts/import-elite-locations.py` and a
 checkout of that exact revision. The importer checks the source hash before
 using its reviewed geographic sections. Game names remain ArenaNet material.
 
+### Elite capture spots and easiest captures
+
+Where the bosses stand, the reviewed easiest captures, their starting outposts
+and the length of each walk are the work of **Foo** (GitHub `foogw`), from
+[Guild Wars Today](https://foogw.github.io) at commit
+`024e9bee451bd197b06141c104db4447ee7ec021`. That repository publishes its data
+under CC BY-NC-SA 4.0. Foo gave gwonmac separate written permission to use his
+own data for the elite planner on 2027-01-01.
+
+`scripts/import-elite-captures.ts` imports only those parts and checks the
+source hashes. His wiki-derived data (which boss has which skill, quests,
+quest conditions, missions and builds) is not included: the pairs of boss and
+skill come from the GWToolbox++ list above.
+
 ## Guild Wars Wiki stat icons
 
 The unmodified PNGs in `app/ui/tools/src/assets/skill-stats/` are the Tango-style

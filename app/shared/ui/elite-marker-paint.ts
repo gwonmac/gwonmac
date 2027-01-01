@@ -6,7 +6,7 @@
 import type { EliteSceneMarker } from "../elite-map-scene.js";
 
 /** A marker in canvas pixels. A direction in radians draws the off-view arrow. */
-export type EliteMarkerPaint = Readonly<{ x: number; y: number; size: number; marker: EliteSceneMarker; direction: number | null }>;
+export type EliteMarkerPaint = Readonly<{ x: number; y: number; size: number; marker: EliteSceneMarker; count: number; direction: number | null }>;
 export type EliteArtwork = Readonly<{ get(url: string | null): HTMLImageElement | null; readonly version: number; dispose(): void }>;
 
 const GOLD = "#e8c15a";
@@ -41,7 +41,7 @@ export function createEliteArtwork(document: Document, changed: () => void): Eli
 }
 
 export function paintEliteMarker(context: CanvasRenderingContext2D, paint: EliteMarkerPaint, pixelRatio: number, artwork: EliteArtwork): void {
-  const { x, y, size, marker, direction } = paint;
+  const { x, y, size, marker, count, direction } = paint;
   const line = Math.max(1, Math.round(pixelRatio));
   const left = Math.round(x - size / 2); const top = Math.round(y - size / 2); const edge = Math.round(size);
   context.save();
@@ -76,7 +76,7 @@ export function paintEliteMarker(context: CanvasRenderingContext2D, paint: Elite
     context.strokeRect(left - line / 2, top - line / 2, edge + line, edge + line);
   }
   context.globalAlpha = 1;
-  if (marker.captured) {
+  if (marker.captured && count === 1) {
     // A captured skill stays on the map as progress, marked like a completed item.
     const radius = Math.max(4 * line, edge * 0.2); const cx = left + edge - radius * 0.6; const cy = top + edge - radius * 0.6;
     context.beginPath(); context.arc(cx, cy, radius, 0, Math.PI * 2);
@@ -84,7 +84,15 @@ export function paintEliteMarker(context: CanvasRenderingContext2D, paint: Elite
     context.beginPath(); context.moveTo(cx - radius * 0.45, cy); context.lineTo(cx - radius * 0.1, cy + radius * 0.4); context.lineTo(cx + radius * 0.5, cy - radius * 0.4);
     context.lineWidth = Math.max(line, radius * 0.3); context.strokeStyle = CAPTURED; context.stroke();
   }
-  if (marker.position) {
+  if (count > 1) {
+    // Several skills too close to tell apart: one marker with their number.
+    const radius = 7 * line; const cx = left + edge - radius * 0.3; const cy = top + radius * 0.3;
+    context.beginPath(); context.arc(cx, cy, radius, 0, Math.PI * 2);
+    context.fillStyle = WELL; context.fill(); context.lineWidth = line; context.strokeStyle = GOLD; context.stroke();
+    context.font = `bold ${Math.round(9 * line)}px -apple-system, "Helvetica Neue", sans-serif`;
+    context.fillStyle = HOVER; context.textAlign = "center"; context.textBaseline = "middle";
+    context.fillText(String(count), cx, cy + line * 0.5);
+  } else if (marker.position) {
     // Several possible spawn positions of one boss read as one hunt: "2/4".
     context.font = `bold ${Math.round(9 * line)}px -apple-system, "Helvetica Neue", sans-serif`;
     const width = context.measureText(marker.position).width + 6 * line; const height = 12 * line;

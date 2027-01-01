@@ -5,7 +5,7 @@
  */
 import type { ToolboxObservation } from "./builds/live-party.js";
 import type { TravelCharacterKey } from "./travel-history.js";
-import type { EliteMissionMapMarkers } from "./elite-map-settings.js";
+import type { UnlockedOutpost } from "./game-progress.js";
 import type { EliteMapHit, EliteMarkerScene } from "./elite-map-scene.js";
 export type EliteMapSurface = Readonly<{
   box: Readonly<{ left: number; top: number; width: number; height: number }>;
@@ -15,19 +15,26 @@ export type EliteMapView = Readonly<{
   world: (EliteMapSurface & Readonly<{ continent: number }>) | null;
   mission: Readonly<{ box: EliteMapSurface["box"]; transform: EliteMapSurface["transform"] | null }> | null;
   mapId: number | null;
+  /** The character stands in an outpost. A mission shares its map id with its outpost, and its bosses are not there. */
+  inOutpost: boolean;
   characterKey: TravelCharacterKey | null;
   observation: ToolboxObservation;
-  missionMarkers: EliteMissionMapMarkers;
+  missionMarkers: boolean;
+  /** Outposts this character can travel to; null while the game has not reported them. */
+  outposts: readonly UnlockedOutpost[] | null;
+  /** Travel is on, so the planner may offer a trip. */
+  canTravel: boolean;
 }>;
 export const EMPTY_ELITE_MAP: EliteMapView = Object.freeze({
-  world: null, mission: null, mapId: null, characterKey: null,
-  observation: Object.freeze({ status: "waiting" }), missionMarkers: "saved",
+  world: null, mission: null, mapId: null, inOutpost: false, characterKey: null,
+  observation: Object.freeze({ status: "waiting" }), missionMarkers: true, outposts: null, canTravel: false,
 });
 /** What the planner needs from its host besides tracking storage. */
 export type EliteMapHost = Readonly<{
   /** Receives the markers to draw whenever the planner's choice changes. */
   present(scene: EliteMarkerScene): void;
-  setMissionMarkers(mode: EliteMissionMapMarkers): void | Promise<void>;
+  /** One trip the player clicked; rejects with a sentence to show, or an AbortError when they stay. */
+  travel(mapId: number): Promise<void>;
 }>;
 export type EliteMapHandle = Readonly<{
   update(view: EliteMapView): void;
@@ -35,6 +42,8 @@ export type EliteMapHandle = Readonly<{
   pointer(hit: EliteMapHit | null): void;
   activate(hit: EliteMapHit): void;
   find(skillId: number): void;
+  /** Escape: one level back, and out of the planner from its first level. */
+  back(): void;
   close(): void;
   dispose(): void;
 }>;

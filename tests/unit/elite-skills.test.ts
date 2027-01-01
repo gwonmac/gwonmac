@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { ELITE_LOCATIONS } from "../../app/shared/elite-locations.js";
+import { travelDestination } from "../../app/shared/travel-destinations.js";
 import { EliteTrackingStore } from "../../app/features/cartography/main/elite-tracking.js";
 import {
   DEFAULT_ELITE_VIEW, EMPTY_ELITE_TRACKING, changeEliteTracking, eliteContinent, eliteLearned, parseEliteTracking, parseEliteUpdate,
@@ -17,8 +18,8 @@ const fenrir = ELITE_LOCATIONS.find((entry) => entry.boss === "Fenrir")!;
 
 describe("elite capture plans", () => {
   it("imports every distinct location with stable IDs, alternate spawns and missing positions", () => {
-    assert.equal(ELITE_LOCATIONS.length, 925);
-    assert.equal(new Set(ELITE_LOCATIONS.map((entry) => entry.id)).size, 925);
+    assert.equal(ELITE_LOCATIONS.length, 928);
+    assert.equal(new Set(ELITE_LOCATIONS.map((entry) => entry.id)).size, 928);
     assert.equal(new Set(ELITE_LOCATIONS.map((entry) => entry.skillId)).size, 302);
     assert.equal(eliteContinent("Tyria"), 0);
     assert.equal(eliteContinent("Eye of the North"), 0);
@@ -27,7 +28,12 @@ describe("elite capture plans", () => {
     assert.equal(ELITE_LOCATIONS.find((entry) => entry.boss === "Flame Djinn")?.region, "Eye of the North");
     assert.equal(lissah.skillId, 338);
     assert.equal(lissah.region, "Eye of the North");
-    assert.deepEqual(lissah.points, [[6442, 1596]]);
+    assert.equal(lissah.id, "039df66148275f66", "saved lists hold these ids");
+    assert.deepEqual(lissah.points, [[6463, 1603]]);
+    assert.deepEqual(lissah.capture, { from: 650, kind: "walk", ranges: 6.5 });
+    // Command Post (436) is a safe area that map travel does not reach; every other walk starts where a player can go.
+    assert.deepEqual([...new Set(ELITE_LOCATIONS.flatMap((entry) => entry.capture?.from ?? []))].filter((from) => !travelDestination(from)), [436]);
+    for (const { loop, points } of ELITE_LOCATIONS) if (loop) assert.ok(points.length === 1 && loop.some((at) => at.join() === points[0]!.join()));
     assert.ok(ELITE_LOCATIONS.some((entry) => entry.points.length > 1 && entry.note));
     assert.ok(ELITE_LOCATIONS.some((entry) => entry.boss === "Reaper of Agony" && entry.points.length === 0));
     assert.ok(ELITE_LOCATIONS.some((entry) => entry.note?.includes("impossible to capture")));
@@ -38,13 +44,17 @@ describe("elite capture plans", () => {
     assert.equal(eliteLearned(338, { knownThrough: 339, unlocked: new Set() }), "not-learned");
     assert.equal(eliteLearned(338, { knownThrough: 339, unlocked: new Set([338]) }), "learned");
   });
-  it("keeps one active boss belonging to a tracked skill and rejects invalid input", () => {
-    const targeted = changeEliteTracking(EMPTY_ELITE_TRACKING, { kind: "target", locationId: lissah.id }, ELITE_LOCATIONS);
-    assert.deepEqual(targeted.skills, [338]);
-    assert.equal(targeted.activeLocation, lissah.id);
-    assert.equal(changeEliteTracking(targeted, { kind: "remove", skillId: 338 }, ELITE_LOCATIONS).activeLocation, null);
-    assert.throws(() => parseEliteTracking({ ...targeted, skills: [] }, ELITE_LOCATIONS));
-    assert.throws(() => parseEliteUpdate({ characterKey: characterA, change: { kind: "target", locationId: "../bad" } }));
+  it("keeps one chosen boss for a listed skill and rejects invalid input", () => {
+    const other = ELITE_LOCATIONS.find((entry) => entry.skillId === lissah.skillId && entry !== lissah)!;
+    const first = changeEliteTracking(EMPTY_ELITE_TRACKING, { kind: "boss", locationId: lissah.id }, ELITE_LOCATIONS);
+    assert.deepEqual([first.skills, first.bosses], [[338], [lissah.id]]);
+    const second = changeEliteTracking(first, { kind: "boss", locationId: other.id }, ELITE_LOCATIONS);
+    assert.deepEqual([second.skills, second.bosses], [[338], [other.id]]);
+    const removed = changeEliteTracking(second, { kind: "remove", skillId: 338 }, ELITE_LOCATIONS);
+    assert.deepEqual([removed.skills, removed.bosses], [[], []]);
+    assert.throws(() => parseEliteTracking({ ...first, skills: [] }, ELITE_LOCATIONS));
+    assert.throws(() => parseEliteTracking({ ...first, bosses: [lissah.id, other.id] }, ELITE_LOCATIONS));
+    assert.throws(() => parseEliteUpdate({ characterKey: characterA, change: { kind: "boss", locationId: "../bad" } }));
     assert.throws(() => parseEliteUpdate({ characterKey: characterA, change: { kind: "track", skillId: 338, extra: true } }));
   });
   it("merges concurrent actions, isolates characters and profiles, and survives restart", async () => {
@@ -66,75 +76,41 @@ describe("elite capture plans", () => {
 });
 
 
-describe("hunt list changes", () => {
-  it("returns to the automatic target and removes several skills in one change", () => {
-    const [first, second] = [ELITE_LOCATIONS[0]!, ELITE_LOCATIONS.find(entry => entry.skillId !== ELITE_LOCATIONS[0]!.skillId)!];
-    let plan = changeEliteTracking(EMPTY_ELITE_TRACKING, { kind: "target", locationId: first.id }, ELITE_LOCATIONS);
-    plan = changeEliteTracking(plan, { kind: "track", skillId: second.skillId }, ELITE_LOCATIONS);
-    assert.equal(changeEliteTracking(plan, { kind: "target", locationId: null }, ELITE_LOCATIONS).activeLocation, null);
-    const pruned = changeEliteTracking(plan, { kind: "remove-skills", skillIds: [first.skillId, second.skillId] }, ELITE_LOCATIONS);
-    assert.deepEqual([pruned.skills, pruned.activeLocation], [[], null]);
-    const parse = (change: unknown) => parseEliteUpdate({ characterKey: characterA, change });
-    assert.deepEqual(parse({ kind: "target", locationId: null }).change, { kind: "target", locationId: null });
-    assert.deepEqual(parse({ kind: "remove-skills", skillIds: [1, 2] }).change, { kind: "remove-skills", skillIds: [1, 2] });
-    for (const skillIds of [[], [1, 1], [0], [1.5], "1", new Array(501).fill(0).map((_, index) => index + 1)]) {
-      assert.throws(() => parse({ kind: "remove-skills", skillIds }));
-    }
-  });
-});
-
 describe("elite view persistence", () => {
-  it("validates bounded preferences and rejects malformed or unknown choices", () => {
-    const valid = { ...DEFAULT_ELITE_VIEW, search: "Hundred Blades", professions: { kind: "custom", values: ["W", "R"] } };
-    const parse = (view: unknown) => parseEliteUpdate({ characterKey: characterA, change: { kind: "view", view } });
+  const parse = (view: unknown) => parseEliteUpdate({ characterKey: characterA, change: { kind: "view", view } });
+  it("rejects malformed or unknown choices", () => {
+    const valid = { ...DEFAULT_ELITE_VIEW, professions: { kind: "custom", values: ["W", "R"] } };
     assert.doesNotThrow(() => parse(valid));
     assert.doesNotThrow(() => parse({ ...valid, professions: { kind: "custom", values: [] } }));
     for (const patch of [
-      { search: "x".repeat(201) }, { search: 1 }, { region: "Unknown" }, { worldMap: 1 }, { panelOpen: null }, { panelHeightRatio: 0 }, { panelHeightRatio: 1.1 }, { panelHeightRatio: NaN }, { panelHeightRatio: "0.8" },
-      { learned: "yes" }, { learned: true }, { mode: "all" }, { focusedSkill: -1 }, { focusedSkill: 1.5 }, { extra: true },
+      { panelOpen: null }, { learned: "yes" }, { learned: true }, { mode: "all" }, { extra: true },
       { professions: { kind: "custom", values: ["W", "W"] } },
       { professions: { kind: "custom", values: ["Warrior"] } }, { professions: { kind: "mine", values: ["W"] } },
     ]) assert.throws(() => parse({ ...valid, ...patch }));
-    assert.throws(() => changeEliteTracking(EMPTY_ELITE_TRACKING,
-      { kind: "view", view: { ...DEFAULT_ELITE_VIEW, focusedSkill: 9999 } }, ELITE_LOCATIONS));
-    // Files from before the three-way learned filter keep their choice.
-    const legacy: Record<string, unknown> = { ...valid }; delete legacy.learned;
-    const learnedOf = (view: unknown) => { const { change } = parse(view); return change.kind === "view" ? change.view.learned : null; };
-    assert.equal(learnedOf({ ...legacy, hideLearned: true }), "missing");
-    assert.equal(learnedOf({ ...legacy, hideLearned: false }), "any");
-    assert.throws(() => parse({ ...legacy, hideLearned: "yes" }));
-    assert.throws(() => parse({ ...valid, hideLearned: true }), "one learned field only");
   });
-  it("defaults height for saved preferences written before resizing was added", () => {
-    const { panelHeightRatio, ...view } = DEFAULT_ELITE_VIEW;
-    const parsed = parseEliteUpdate({ characterKey: characterA, change: { kind: "view", view } });
-    assert.deepEqual(parsed.change, { kind: "view", view: { ...view, panelHeightRatio } });
-  });
-  it("restores all preferences after a store restart without replacing capture plans", async () => {
+  it("loads the lists and choices of released apps and saves them in the new form", async () => {
     const dir = await mkdtemp(join(tmpdir(), "gwonmac-elite-view-"));
     const path = join(dir, "tracking.json");
+    const released = { search: "Hundred Blades", professions: { kind: "custom", values: ["W"] }, region: "Cantha", learned: "any", mode: "tracked",
+      worldMap: false, panelOpen: true, panelHeightRatio: 0.65, focusedSkill: 338 };
+    const older: Record<string, unknown> = { ...released }; delete older.learned;
     try {
-      // Existing capture plans can have no saved map preferences.
       await writeFile(path, JSON.stringify({ formatVersion: 1, characters: {
         [characterA]: { skills: [338], activeLocation: lissah.id, missionMap: false },
+        [characterB]: { skills: [338, fenrir.skillId], activeLocation: null, view: released },
       } }));
       const store = new EliteTrackingStore();
-      assert.deepEqual((await store.get(path, characterA)).view, DEFAULT_ELITE_VIEW);
-      const view = { ...DEFAULT_ELITE_VIEW, search: "Hundred Blades", professions: { kind: "mine" as const },
-        panelOpen: true, panelHeightRatio: 0.65, worldMap: false, region: "Cantha" as const, learned: "any" as const, mode: "tracked" as const };
-      await store.update(path, { characterKey: characterA, change: { kind: "view", view } });
+      assert.deepEqual(await store.get(path, characterA), { skills: [338], bosses: [lissah.id], view: DEFAULT_ELITE_VIEW });
+      const view = { professions: { kind: "custom", values: ["W"] }, learned: "any", mode: "tracked", panelOpen: true };
+      assert.deepEqual(await store.get(path, characterB), { skills: [338, fenrir.skillId], bosses: [], view });
+      await store.update(path, { characterKey: characterA, change: { kind: "track", skillId: fenrir.skillId } });
       const restart = new EliteTrackingStore();
-      const saved = await restart.get(path, characterA);
-      assert.deepEqual(saved.view, view);
-      assert.deepEqual(saved.skills, [338]);
-      assert.equal(saved.activeLocation, lissah.id);
-      // The retired per-character mission switch loads and disappears on save.
-      assert.equal("missionMap" in saved, false);
-      assert.doesNotMatch(await readFile(path, "utf8"), /missionMap/);
-      assert.deepEqual(await restart.get(path, characterB), EMPTY_ELITE_TRACKING);
-      const none = { ...view, professions: { kind: "custom" as const, values: [] } };
-      await restart.update(path, { characterKey: characterA, change: { kind: "view", view: none } });
-      assert.deepEqual((await new EliteTrackingStore().get(path, characterA)).view.professions, none.professions);
+      assert.deepEqual((await restart.get(path, characterA)).skills, [338, fenrir.skillId]);
+      assert.deepEqual((await restart.get(path, characterB)).view, view);
+      assert.doesNotMatch(await readFile(path, "utf8"), /missionMap|activeLocation|focusedSkill/);
+      // The oldest files name the learned choice hideLearned.
+      const old = (hideLearned: boolean) => parseEliteTracking({ skills: [], activeLocation: null, view: { ...older, hideLearned } }, ELITE_LOCATIONS).view.learned;
+      assert.deepEqual([old(true), old(false)], ["missing", "any"]);
     } finally { await rm(dir, { recursive: true, force: true }); }
   });
 });

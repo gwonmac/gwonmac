@@ -10,5 +10,11 @@
     "rule": "overlap",
     "target": "skill-slot-number",
     "reason": "The slot number sits on the skill icon's corner by design; the initials under it show only when the icon fails to load."
+  },
+  {
+    "surface": "hub",
+    "rule": "overlap",
+    "target": "elite-class-list",
+    "reason": "The class list is a solid popover that opens over the skill list by design."
   }
 ]

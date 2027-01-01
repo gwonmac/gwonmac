@@ -110,7 +110,7 @@ try {
       cartographyWalkabilityOpacity: [30],
       cartographyGridOpacity: [45],
       cartographyControlIdleOpacity: [50],
-      eliteMissionMapMarkers: ["all"],
+      eliteMissionMapMarkers: [false, "all"],
       calculatorRates: [{ mode: "manual", ecto: "2", armbrace: "3", zkey: "4" }],
       hubShortcuts: [[{ id: "travel", phrase: "fast travel", pinned: true }]],
       // The binding grew a `control` flag after 2026.8.
@@ -268,9 +268,10 @@ try {
         new eliteTracking.EliteTrackingStore().update(file("elite-tracking.json"), { characterKey: CHARACTER_A, change });
       if (custom) {
         await update({ kind: "track", skillId: second.skillId });
-        await update({ kind: "target", locationId: first.id });
+        // Releases before My list call the chosen boss the target.
+        await update({ kind: "boss", locationId: first.id }).catch(() => update({ kind: "target", locationId: first.id }));
       } else {
-        await update({ kind: "target", locationId: null });
+        await update({ kind: "remove", skillId: first.skillId });
       }
     }
     // A selected pack needs an imported .tpf, so only the empty selection is written.

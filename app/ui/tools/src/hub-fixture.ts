@@ -328,6 +328,7 @@ export function mountHubFixture(target: HTMLElement) {
   // Travel's link, as its companion part provides it: Hub people travels to a friend through it.
   provideLink('travel', { friendTripBlocked: friend => { const region = lifecycle.region(); return region.status === 'ready' && region.mapId === friend.mapId ? 'You are already in this outpost' : null; },
     toFriend: async friend => { await travel.travel(friend.mapId); record(`FRIEND.TRAVEL ${friend.character}`); },
+    toOutpost: mapId => travel.travel(mapId),
     // As `travel-palette.ts` answers its link's `toggle`, over the fixture's host.
     toggle: () => { if (!onWhereAllowed('travel', facts())) return 'unavailable'; hub.direct('travel', travel.open); return 'shown'; },
     showProgress: progress => { travel.updateProgress(progress); return 'shown'; } });

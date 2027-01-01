@@ -1,4 +1,6 @@
-"""Rebuild the pinned Toolbox capture catalogue; requires the reviewed checkout."""
+"""Rebuild the pinned Toolbox capture catalogue; requires the reviewed checkout.
+
+Run scripts/import-elite-captures.ts afterwards: it adds the boss spots and easiest captures."""
 import hashlib
 import json
 import pathlib

@@ -71,7 +71,7 @@ describe("settings", () => {
       cartographyGridOpacity: 65,
       cartographyControlIdleOpacity: 35,
       eliteSkillsEnabled: true,
-      eliteMissionMapMarkers: "saved",
+      eliteMissionMapMarkers: true,
       hubShortcuts: [],
       calculatorRates: { mode: 'automatic', ecto: '', armbrace: '', zkey: '' },
       gwonmacTools: false,
@@ -138,9 +138,9 @@ describe("settings", () => {
   it("defaults Elite Skills on for existing settings and validates its Mission Map markers", () => {
     assert.equal(parseSettings({}).eliteSkillsEnabled, true);
     assert.throws(() => parseSettingsPatch({ eliteMissionMapMarkers: "target" }), AppError);
-    assert.deepEqual(parseRendererSettingsPatch({ eliteSkillsEnabled: false, eliteMissionMapMarkers: "all" }), {
+    assert.deepEqual(parseRendererSettingsPatch({ eliteSkillsEnabled: false, eliteMissionMapMarkers: false }), {
       eliteSkillsEnabled: false,
-      eliteMissionMapMarkers: "all",
+      eliteMissionMapMarkers: false,
     });
     assert.throws(() => parseSettingsPatch({ eliteSkillsEnabled: "false" }), AppError);
     assert.throws(() => parseSettingsPatch({ eliteMissionMapMarkers: "boss" }), AppError);
