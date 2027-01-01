@@ -70,9 +70,6 @@ export async function saveAccountTemplateLibrary(
 }
 
 const pathKey = (filePath: string) => filePath.normalize("NFC").toLowerCase();
-const entriesByPath = (entries: readonly TemplateExportEntry[]) =>
-  new Map(entries.map((entry) => [pathKey(entry.path), entry]));
-
 /** The logical projection shape used to recognise an identical close retry. */
 export function normaliseAccountTemplateProjection(
   entries: readonly TemplateExportEntry[],
@@ -109,6 +106,28 @@ function conflictPath(path: string, occupied: ReadonlySet<string>): string {
     if (!occupied.has(pathKey(candidate))) return candidate;
   }
   throw new AppError("bad_multi_workspace", "too many template conflicts");
+}
+
+/**
+ * Entries under the library's identity, which ignores letter case and Unicode form. The game's
+ * folder does not ignore them: when two of its names are one identity with different contents,
+ * the later one gets a conflict name, so neither is dropped.
+ */
+function entriesByPath(entries: readonly TemplateExportEntry[]): Map<string, TemplateExportEntry> {
+  const occupied = new Set(entries.map((entry) => pathKey(entry.path)));
+  const result = new Map<string, TemplateExportEntry>();
+  for (const entry of entries) {
+    const key = pathKey(entry.path);
+    const held = result.get(key);
+    if (held === undefined || held.contents === entry.contents) {
+      result.set(key, entry);
+      continue;
+    }
+    const path = conflictPath(entry.path, occupied);
+    occupied.add(pathKey(path));
+    result.set(pathKey(path), { path, contents: entry.contents });
+  }
+  return result;
 }
 
 /** Merge one profile projection against the checkpoint it was launched with. */

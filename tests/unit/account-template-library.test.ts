@@ -217,3 +217,28 @@ test("renderer replacement and reload own independent merge generations", async 
     "Skills/Recovered.txt",
   ]);
 });
+
+test("two names that differ only in letter case keep both builds", async () => {
+  const sessions = new AccountTemplateSessions<object>();
+  const owner = {};
+  let canonical: AccountTemplateLibrary = { revision: 0, entries: [] };
+  let publications = 0;
+  const persistence = {
+    loadLatest: async () => canonical,
+    publish: async (library: AccountTemplateLibrary) => {
+      publications += 1;
+      canonical = library;
+      return library;
+    },
+  };
+  sessions.begin(owner, canonical);
+  const folder = [entry("Skills/Monk.txt", A), entry("Skills/monk.txt", B)];
+  await sessions.save(owner, folder, persistence);
+  await sessions.save(owner, folder, persistence);
+
+  assert.equal(publications, 1);
+  assert.deepEqual(canonical.entries, [
+    entry("Skills/monk (conflict).txt", B),
+    entry("Skills/Monk.txt", A),
+  ]);
+});
