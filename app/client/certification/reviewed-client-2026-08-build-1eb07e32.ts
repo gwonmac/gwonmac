@@ -676,6 +676,7 @@ const BUILD: KnownEnhancementBuild = Object.freeze({
     storageFrameHash: 0x8a02_f1b2,
     tradeCartFrameHash: 0x72f7_171f,
     tradeDialogFrameHash: 0xbea6_724c,
+    tradeViewFrameHash: 0xb4c0_86cd,
   }),
   skillCooldownObservation: Object.freeze({
     // #8704 is the unique bounded Skillbar row/slot reader. It reads the

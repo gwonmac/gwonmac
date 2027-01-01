@@ -16,6 +16,7 @@ import {
   quickItemMoveItemLookup,
   quickItemMoveDrain,
   quickItemMoveFindAncestor,
+  quickItemMoveFindLiveAncestor,
   quickItemMoveSlotWrapper,
   quickItemMoveStorageExecutor,
   type QuickItemMoveGlobals,
@@ -74,6 +75,7 @@ const handlerState = Object.freeze({
   originalCalls: 27,
   storageCalls: 28,
   clock: 29,
+  viewFrame: 30,
 });
 
 const storageState = Object.freeze({
@@ -155,10 +157,10 @@ function handlerModule(): Uint8Array {
     ) }),
     encodeSection({ id: 5, body: concat(uleb(1), op(0x00), uleb(1)) }),
     encodeSection({ id: 6, body: concat(
-      uleb(30), mutableGlobal(1), mutableGlobal(1), mutableGlobal(2_048),
+      uleb(31), mutableGlobal(1), mutableGlobal(1), mutableGlobal(2_048),
       mutableGlobal(), mutableGlobal(1), mutableGlobal(), mutableGlobal(),
       mutableGlobal(256), ...Array.from({ length: 12 }, () => mutableGlobal()),
-      ...Array.from({ length: 10 }, () => mutableGlobal()),
+      ...Array.from({ length: 11 }, () => mutableGlobal()),
     ) }),
     encodeSection({ id: 7, body: concat(
       uleb(16 + stateExports.length),
@@ -182,7 +184,9 @@ function handlerModule(): Uint8Array {
       concat(uleb(0), local(0), i32(certificate.tradeCartFrameHash), op(0x46, 0x04, 0x7f),
         global(handlerState.cartFrame), op(0x05),
         local(0), i32(certificate.storageFrameHash), op(0x46, 0x04, 0x7f),
-          global(handlerState.storageFrame), op(0x05), i32(0), op(0x0b, 0x0b, 0x0b)),
+          global(handlerState.storageFrame), op(0x05),
+          local(0), i32(certificate.tradeViewFrameHash), op(0x46, 0x04, 0x7f),
+            global(handlerState.viewFrame), op(0x05), i32(0), op(0x0b, 0x0b, 0x0b, 0x0b)),
       concat(uleb(0), i32(1), op(0x0b)),
       frameDispatch,
       findAncestor,
@@ -663,6 +667,106 @@ test("trade clicks wait for the server before repeating an item or passing seven
   assert.equal(sent(f.itemId), 9, "a removal the server has not confirmed cannot repeat");
   f.setTrade(1); offer(8);
   assert.equal(sent(f.itemId), 10, "a confirmed removal frees the item for a new add");
+});
+
+test("a second trade click waits while the trade session awaits the server", async () => {
+  const f = await clickFixture(); f.setTrade(1);
+  const waiting = f.trade + 4;
+  // 1 cancel, 2 accept, 3 add, 4 withdraw accept, 5 remove, 6 change offer, 7 submit.
+  for (const action of [1, 2, 3, 4, 5, 6, 7]) {
+    f.state("frameCalls").value = 0; f.pending.value = 0; f.state("clock").value += 3_000;
+    f.u32(waiting, action);
+    f.click(); f.drain(); f.drain(); f.noMoves();
+    assert.equal(f.pending.value, -20, `action=${action} keeps the click`);
+    f.u32(waiting, 0); f.drain(); f.drain();
+    assert.equal(f.state("frameCalls").value, 1, "the click runs exactly once");
+    assert.equal(f.state("frameItem20").value, f.itemId);
+    assert.equal(f.pending.value, 0);
+  }
+
+  for (const change of ["submitted", "closed", "cartGone", "offered"] as const) {
+    const held = await clickFixture(); held.setTrade(1); held.state("storageFrame").value = 1_500;
+    held.u32(held.trade + 4, 3); held.click(); held.drain(); held.noMoves();
+    switch (change) {
+      case "submitted": held.u32(held.trade, 3); break;
+      case "closed": held.u32(held.trade, 0); break;
+      case "cartGone": held.state("cartFrame").value = 0; break;
+      case "offered": held.u32(held.trade + 28, 1); break;
+    }
+    held.u32(held.trade + 4, 0); held.drain(); held.drain(); held.noMoves();
+    assert.equal(held.pending.value, 0, change);
+  }
+
+  const own = await clickFixture(); own.setTrade(1, "own");
+  own.u32(own.trade + 4, 3); own.click(); own.drain(); own.noMoves();
+  own.u32(own.trade + 4, 0); own.drain();
+  assert.equal(own.state("frameAction").value, 9);
+});
+
+test("an incoming offer that was not opened leaves storage moves available", async () => {
+  const unopened = async () => {
+    const f = await clickFixture(); f.setTrade(1);
+    f.state("storageFrame").value = 1_500; f.state("cartFrame").value = 0;
+    f.state("viewFrame").value = 3_000; f.state("dialogAncestor").value = 2_000;
+    return f;
+  };
+  const f = await unopened();
+  f.click(); f.noMoves(); f.drain(); f.drain();
+  assert.equal(f.state("storageCalls").value, 1);
+  assert.equal(f.state("storageItem").value, f.itemId);
+  assert.equal(f.state("storageDirection").value, 1);
+  assert.equal(f.state("frameCalls").value, 0);
+
+  const closedStorage = await unopened(); closedStorage.state("storageFrame").value = 0;
+  closedStorage.click(); closedStorage.drain(); closedStorage.noMoves();
+  assert.equal(closedStorage.state("originalCalls").value, 1, "the native click still works");
+
+  // Anything that is not exactly the unopened offer stays blocked.
+  for (const trade of ["submitted", "accepted", "noView", "foreignView"] as const) {
+    const g = await unopened();
+    switch (trade) {
+      case "submitted": g.u32(g.trade, 3); break;
+      case "accepted": g.u32(g.trade, 7); break;
+      case "noView": g.state("viewFrame").value = 0; g.state("dialogAncestor").value = 0; break;
+      case "foreignView": g.state("dialogAncestor").value = 0; break;
+    }
+    g.click(); g.drain(); g.noMoves();
+    assert.equal(g.pending.value, 0, trade);
+    assert.equal(g.state("originalCalls").value, 0, trade);
+  }
+
+  // Opening the offer between the click and the move cancels the deposit.
+  const opened = await unopened(); opened.click();
+  opened.state("viewFrame").value = 0; opened.state("cartFrame").value = 1_000;
+  opened.state("dialogAncestor").value = 0;
+  opened.drain(); opened.drain(); opened.noMoves();
+  assert.equal(opened.pending.value, 0);
+});
+
+test("ancestor lookup never hands a closed frame to the asserting native resolver", async () => {
+  const layout = { ...ENHANCEMENT_BUILDS[0]!.preGameControls!.layout,
+    frameCount: 32, frameArray: 36, frameId: 4, frameBytes: 8 };
+  const instance = await instantiate(concat(
+    WASM_HEADER,
+    encodeSection({ id: 1, body: concat(uleb(1), op(0x60), uleb(2), op(0x7f, 0x7f), uleb(1), op(0x7f)) }),
+    encodeSection({ id: 3, body: concat(uleb(2), uleb(0), uleb(0)) }),
+    encodeSection({ id: 5, body: concat(uleb(1), op(0x00), uleb(1)) }),
+    encodeSection({ id: 7, body: concat(
+      uleb(2), exported("memory", 0x02, 0), exported("ancestor", 0x00, 1),
+    ) }),
+    encodeSection({ id: 10, body: encodeCode([
+      concat(uleb(0), local(1), op(0x0b)), quickItemMoveFindLiveAncestor(layout, 0),
+    ]) }),
+  ));
+  const view = new DataView((instance.exports.memory as WebAssembly.Memory).buffer);
+  const u32 = (address: number, value: number) => view.setUint32(address, value, true);
+  const ancestor = instance.exports.ancestor as (frameId: number, hash: number) => number;
+  u32(32, 4); u32(36, 100); u32(100 + 2 * 4, 200); u32(200 + 4, 2);
+  assert.equal(ancestor(2, 77), 77);
+  assert.equal(ancestor(1, 77), 0, "a destroyed frame");
+  assert.equal(ancestor(4, 77), 0, "an id past the table");
+  u32(100 + 4, 0xffff_ffff); assert.equal(ancestor(1, 77), 0, "a reserved id");
+  u32(200 + 4, 3); assert.equal(ancestor(2, 77), 0, "another frame in the slot");
 });
 
 test("busy or disabled quick moves do not replay; Change Offer enables new clicks", async () => {

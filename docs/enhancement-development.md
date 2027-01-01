@@ -95,10 +95,29 @@ mailbox. Execution rechecks the source, trade state, and cart. A changed route
 or cart cancels the click instead of selecting another destination. Selecting
 Change Offer permits new clicks; rejected clicks are never replayed.
 
+The client's trade session handles one action at a time and names the one it
+waits for beside its flags. An add sent during that wait is drawn in the native
+cart but never offered: the session refuses it, and the cart is locked, so the
+refused row stays. Taking that row back, or the client withdrawing it when the
+item changes, then fails `success` in `GmTrade.cpp`. The handler therefore sends
+nothing during the wait. It keeps one click in its mailbox and checks the item,
+trade state, and cart again when the server has answered. Clicks made while that
+one waits are dropped.
+
+The session flags are bit 0 for a session, bit 1 for a submitted offer, and bit
+2 for an accepted one. An incoming offer that the player has not opened has the
+same value as an open, editable trade, because opening it is local to the trade
+window. The window shows a View button until then; opening it removes the button
+and creates the player's cart in one step. Only that button inside the trade
+window, with no cart, allows storage deposits. A missing cart alone does not.
+The proof derives both frame labels from the client bytes.
+
+The native frame resolver asserts on an id whose frame is gone. A click can wait
+while its window closes, so the handler looks the id up in the frame table first.
+
 The game changes its offer list only when the server confirms an add or a
-removal, and the native cart asserts on a second add of one item and on an
-eighth item. The handler therefore remembers each trade action it sent, in the
-scratch region, until the list shows it. While an item waits it cannot move
+removal. The handler also remembers each trade action it sent, in the scratch
+region, until the list shows it. While an item waits it cannot move
 again, and waiting adds count toward the seven-item limit. An unanswered action
 becomes retryable after the same three seconds as a storage move, and a closed
 or locked offer forgets them all.

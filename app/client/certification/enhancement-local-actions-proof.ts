@@ -49,6 +49,7 @@ import {
   valuesForRole,
 } from "./wasm-evidence.js";
 import type { EnhancementProofContext } from "./wasm-evidence.js";
+import { deriveCertifiedFrameLabel } from "./enhancement-pre-game-proof.js";
 import { tickEvidence } from "./enhancement-tick-evidence.js";
 import { memoryCodeSha256 } from "./relocation-identity.js";
 import { generationOf, reviewedEntries } from "./reviewed-facts.js";
@@ -803,11 +804,12 @@ export function deriveTravelContextResolver(
 
 
 function deriveQuickItemMove(
-  module: ModuleShape,
+  context: EnhancementProofContext,
   baseline: KnownEnhancementBuild,
   inputSha256: string,
   uiDispatcher: KnownEnhancementBuild["uiDispatcher"] | null,
 ): KnownEnhancementBuild["quickItemMove"] | null {
+  const module = context.moduleView();
   const certificate = baseline.quickItemMove;
   // The item and trade structure fields are reviewed structure offsets with no
   // independent witness. They hold for the exact reviewed module and for a
@@ -831,6 +833,12 @@ function deriveQuickItemMove(
   const inventory = decodeFunctions(module, [certificate.moveItemMessageId]).find(
     candidate => candidate.functionIndex === resolved[0]);
   if (inventory?.messageSites[certificate.moveItemMessageId] !== 1) return null;
+  // The unopened offer is told from an open trade by these two labels alone.
+  // Each names one frame that one place in the client creates.
+  if (
+    deriveCertifiedFrameLabel(context, "BtnView", 1)?.labelHash !== certificate.tradeViewFrameHash
+    || deriveCertifiedFrameLabel(context, "CartPlayer", 1)?.labelHash !== certificate.tradeCartFrameHash
+  ) return null;
   const located = <Entry extends { functionIndex: number; bodySha256: string }>(
     entry: Entry, functionIndex: number,
   ): Entry => Object.freeze({
@@ -1128,7 +1136,7 @@ export function locateAutomaticLocalActions(
         ? isolatedProof(() => deriveTeamApply(module, baseline, decoded))
         : null;
       const quickItemMove = deriveQuickItemMove(
-        module,
+        context,
         baseline,
         inputSha256,
         uiDispatcher,

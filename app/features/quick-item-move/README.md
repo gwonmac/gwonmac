@@ -8,9 +8,12 @@ Quick Item Move moves a whole item stack with one click while storage or a trade
 Where the stack goes depends on what is open:
 
 - In your inventory with a trade open, the item goes into your trade offer. Otherwise it goes into storage.
+- A trade offer you have not opened yet changes nothing: the item still goes into storage.
 - In storage, the item goes to your inventory.
 - On your own trade offer, a click takes that offer back.
 - The other player’s offer is never changed.
+
+In a trade, the game handles one item at a time. If you click the next item too early, it waits until the game is ready. More clicks during that wait do nothing, so click those items again.
 
 A stack fills matching stacks first, then empty slots. If there is no room, the rest stays where it was.
 
