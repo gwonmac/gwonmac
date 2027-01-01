@@ -54,7 +54,6 @@ export interface GamePaths {
   game: string;
   artifacts: string;
   previousArtifacts: string;
-  rejectedClient: string;
   /** This install's signed record of the last complete verifier pass. */
   clientVerdict: string;
   compatibility: string;
@@ -105,7 +104,6 @@ export function gamePaths(userData: string): GamePaths {
     game,
     artifacts,
     previousArtifacts: clientGenerationPaths(artifacts).previous,
-    rejectedClient: path.join(game, "rejected-client.json"),
     clientVerdict: path.join(game, "client-verdict.json"),
     compatibility: path.join(game, "compatibility"),
     enhancements: path.join(game, "enhancements"),

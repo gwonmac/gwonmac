@@ -255,7 +255,6 @@ export const proxyEndReason = nullable(
   literal(["bodyTooLarge", "redirectEscape"] as const),
 );
 export const updateStatus = literal([
-  "rejectedCandidateSkipped",
   "candidate",
   "ready",
   "cachedFallback",

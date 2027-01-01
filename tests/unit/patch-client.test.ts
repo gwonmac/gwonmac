@@ -186,7 +186,6 @@ describe("patch-client update", () => {
 
     assert.equal(result.published, true);
     assert.equal(existsSync(join(target.artifacts, ".candidate.json")), false);
-    assert.equal(result.blocked, false);
     assert.equal(await installedVerifies(target.artifacts), true);
     for (const name of ["Gw.jspi.js", "Gw.jspi.wasm", "version.json"] as const) {
       assert.deepEqual(await readFile(join(target.artifacts, name)), source.contents[name]);

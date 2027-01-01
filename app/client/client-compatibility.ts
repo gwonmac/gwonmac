@@ -6,13 +6,13 @@
  * A candidate is marked before it is served and confirmed only after the client
  * has actually run. An ordinary restart leaves that marker in place so an
  * update that was downloaded but never tried remains the active candidate.
- * Renderer-crash recovery rolls the candidate back and records the rejected
- * fingerprint, so the same broken download is not served in a crash loop. It
- * rolls back only to a previous generation that still verifies; without one
- * the candidate stays, because it is the only generation left to play.
+ * Renderer-crash recovery rolls the candidate back for the rest of this app
+ * session. It rolls back only to a previous generation that still verifies;
+ * without one the candidate stays, because it is the only generation left to play.
  *
- * Rejection is scoped to the host version that recorded it, so a fixed app is
- * allowed to try a generation an older one refused.
+ * Nothing about a rollback is kept on disk. One crash does not prove a client
+ * broken, and ArenaNet soon refuses the previous one ("Your client may be out of
+ * date"), so every app start tries the current client again.
  */
 import { readFile, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
@@ -52,12 +52,6 @@ interface CandidateMarker {
   fingerprint: string;
 }
 
-interface RejectedClient {
-  formatVersion: 1;
-  fingerprint: string;
-  hostVersion: string;
-}
-
 async function exists(target: string): Promise<boolean> {
   return stat(target).then(
     () => true,
@@ -89,17 +83,6 @@ function parseCandidateMarker(value: unknown): CandidateMarker | null {
   const fingerprint = parseFingerprint(record.fingerprint);
   return record.formatVersion === 1 && fingerprint
     ? { formatVersion: 1, fingerprint }
-    : null;
-}
-
-function parseRejectedClient(value: unknown): RejectedClient | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const record = value as Record<string, unknown>;
-  const fingerprint = parseFingerprint(record.fingerprint);
-  return record.formatVersion === 1 &&
-    fingerprint &&
-    typeof record.hostVersion === "string"
-    ? { formatVersion: 1, fingerprint, hostVersion: record.hostVersion }
     : null;
 }
 
@@ -177,30 +160,11 @@ export async function markClientCandidate(
   await writeAtomicJson(clientGenerationPaths(artifacts).marker, marker);
 }
 
-export async function readRejectedClient(
-  rejectedPath: string,
-  hostVersion: string,
-): Promise<string | null> {
-  try {
-    const value = parseRejectedClient(
-      JSON.parse(await readFile(rejectedPath, "utf8")),
-    );
-    return value?.hostVersion === hostVersion ? value.fingerprint : null;
-  } catch {
-    return null;
-  }
-}
-
-export async function clearRejectedClient(rejectedPath: string): Promise<void> {
-  await rm(rejectedPath, { force: true });
-}
-
-async function rollbackClientCandidate(options: {
-  artifacts: string;
-  rejectedPath: string;
-  hostVersion: string;
-}, reject: boolean): Promise<{ fingerprint: string | null } | null> {
-  const paths = clientGenerationPaths(options.artifacts);
+/** Roll back a candidate that caused a proven renderer failure. */
+export async function rollbackClientCandidate(
+  artifacts: string,
+): Promise<{ fingerprint: string | null } | null> {
+  const paths = clientGenerationPaths(artifacts);
   const markerPath = paths.marker;
   let marker: unknown;
   try {
@@ -217,59 +181,37 @@ async function rollbackClientCandidate(options: {
   // Verify the rollback target before anything moves: a decayed previous
   // generation must not replace the candidate, which at least still runs.
   if (
-    !(await exists(options.artifacts)) ||
+    !(await exists(artifacts)) ||
     !(await generationVerifies(paths.previous))
   ) {
     return null;
   }
 
-  if (fingerprint && reject) {
-    const rejected: RejectedClient = {
-      formatVersion: 1,
-      fingerprint,
-      hostVersion: options.hostVersion,
-    };
-    // Make rejection durable before moving either generation. A crash can
-    // safely repeat the swap; it must not re-try the same crashing candidate.
-    await writeAtomicJson(options.rejectedPath, rejected);
-  }
   const failed = paths.failed;
   await rm(failed, { recursive: true, force: true });
-  await rename(options.artifacts, failed);
+  await rename(artifacts, failed);
   try {
-    await rename(paths.previous, options.artifacts);
+    await rename(paths.previous, artifacts);
   } catch (error) {
-    await rename(failed, options.artifacts);
+    await rename(failed, artifacts);
     throw error;
   }
   await rm(failed, { recursive: true, force: true });
   return { fingerprint };
 }
 
-/** Roll back a candidate that caused a proven renderer failure. */
-export function rejectClientCandidate(options: {
-  artifacts: string;
-  rejectedPath: string;
-  hostVersion: string;
-}): Promise<{ fingerprint: string | null } | null> {
-  return rollbackClientCandidate(options, true);
-}
-
 /** Prefer the verified previous generation when the candidate marker is torn. */
-export async function restoreInvalidClientCandidate(options: {
-  artifacts: string;
-  rejectedPath: string;
-  hostVersion: string;
-}): Promise<{ fingerprint: string | null } | null> {
-  if ((await readClientCandidate(options.artifacts)).status !== "invalid") {
+export async function restoreInvalidClientCandidate(
+  artifacts: string,
+): Promise<{ fingerprint: string | null } | null> {
+  if ((await readClientCandidate(artifacts)).status !== "invalid") {
     return null;
   }
-  return rollbackClientCandidate(options, false);
+  return rollbackClientCandidate(artifacts);
 }
 
 export async function confirmClientCandidate(options: {
   artifacts: string;
-  rejectedPath: string;
   expectedFingerprint: string;
 }): Promise<string | null> {
   const markerPath = clientGenerationPaths(options.artifacts).marker;
@@ -287,6 +229,5 @@ export async function confirmClientCandidate(options: {
     recursive: true,
     force: true,
   });
-  await rm(options.rejectedPath, { force: true });
   return fingerprint;
 }

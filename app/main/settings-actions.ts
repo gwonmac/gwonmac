@@ -54,7 +54,6 @@ export async function applyPendingCacheClear(paths: GamePaths): Promise<void> {
   if (fullReset) {
     await rm(paths.artifacts, { recursive: true, force: true });
     await rm(paths.previousArtifacts, { recursive: true, force: true });
-    await rm(paths.rejectedClient, { force: true });
     await rm(paths.clientVerdict, { force: true });
   }
   await rm(paths.cacheClearRequest, { force: true });

@@ -550,16 +550,12 @@ test.describe("client generation coordination", () => {
           const originalUpdate = PatchClient.prototype.update;
           let patchCalls = 0;
           let installedAtPatch = "";
-          let blockedAtPatch: string | null = null;
-          PatchClient.prototype.update = async function observeStartupUpdate(
-            options: { blockedFingerprint?: string | null },
-          ) {
+          PatchClient.prototype.update = async function observeStartupUpdate() {
             patchCalls += 1;
             installedAtPatch = await fs.readFile(
               path.join(paths.artifacts, "generation"),
               "utf8",
             );
-            blockedAtPatch = options.blockedFingerprint ?? null;
             throw new Error("stop after rollback proof");
           };
 
@@ -568,11 +564,6 @@ test.describe("client generation coordination", () => {
             return {
               patchCalls,
               installedAtPatch,
-              blockedAtPatch,
-              rejected: await fs.stat(paths.rejectedClient).then(
-                () => true,
-                () => false,
-              ),
               marker: JSON.parse(
                 await fs.readFile(
                   path.join(paths.artifacts, ".candidate.json"),
@@ -598,8 +589,6 @@ test.describe("client generation coordination", () => {
       expect(result).toEqual({
         patchCalls: 1,
         installedAtPatch: "candidate",
-        blockedAtPatch: null,
-        rejected: false,
         marker: {
           formatVersion: 1,
           fingerprint,
@@ -874,7 +863,6 @@ test.describe("client generation coordination", () => {
             path.join(paths.previousArtifacts, "rollback"),
             "working",
           );
-          await fs.writeFile(paths.rejectedClient, "old rejection");
           const runtime = new ClientRuntime({
             paths,
             hostVersion: "test",
@@ -922,7 +910,6 @@ test.describe("client generation coordination", () => {
               path.join(paths.artifacts, ".candidate.json"),
             ),
             previous: await exists(paths.previousArtifacts),
-            rejected: await exists(paths.rejectedClient),
             healthToken: runtime.healthToken,
           };
           await runtime.shutdown();
@@ -939,8 +926,95 @@ test.describe("client generation coordination", () => {
       expect(result).toEqual({
         marker: false,
         previous: false,
-        rejected: false,
         healthToken: null,
+      });
+    } finally {
+      await closeOffline(fixture);
+    }
+  });
+
+  test("replaces an outdated client before Play only while no game is open", async () => {
+    const fixture = await launchOffline("gw-runtime-before-play-e2e-");
+    try {
+      const result = await fixture.app.evaluate(
+        async (_electron, modules) => {
+          const fs = process.getBuiltinModule("node:fs/promises");
+          const { createRequire } = process.getBuiltinModule("node:module");
+          const os = process.getBuiltinModule("node:os");
+          const path = process.getBuiltinModule("node:path");
+          const require = createRequire(path.join(process.cwd(), "package.json"));
+          const { ClientRuntime } = require(modules.clientRuntime);
+          const { PatchClient } = require(modules.patchClient);
+          const { gamePaths } = require(modules.paths);
+          const root = await fs.mkdtemp(path.join(os.tmpdir(), "gw-runtime-before-play-probe-"));
+          const paths = gamePaths(root);
+          const phases: string[] = [];
+          const runtime = new ClientRuntime({
+            paths,
+            hostVersion: "test",
+            cachedOnly: false,
+            enhancementCapabilities: {
+              nativeCursor: false,
+              targetObservation: false,
+              partyObservation: false,
+            },
+            onProgress: (value: DownloadProgress) => phases.push(value.phase),
+          });
+          let stopped = 0;
+          const publish = () => runtime.activeSlot.publish({
+            artifactsDir: paths.artifacts,
+            clientFingerprint: "0".repeat(64),
+            store: { stop: () => { stopped += 1; } },
+            wasmPath: "/active/Gw.jspi.wasm",
+            jsPath: "/active/Gw.jspi.js",
+            compatibility: null,
+          });
+          const originalFetch = PatchClient.prototype.fetchManifest;
+          const originalUpdate = PatchClient.prototype.update;
+          let asked = 0;
+          let updates = 0;
+          let online = false;
+          PatchClient.prototype.fetchManifest = async () => {
+            asked += 1;
+            if (!online) throw new Error("offline");
+            return {
+              compression: "none",
+              chunkSize: 1,
+              entry: () => ({ size: 1, chunkHashes: ["a".repeat(32)] }),
+            };
+          };
+          PatchClient.prototype.update = async () => {
+            updates += 1;
+            throw new Error("stop after the update started");
+          };
+          try {
+            publish();
+            await runtime.refreshBeforePlay(() => true);
+            const gameOpen = { asked, active: runtime.active !== null };
+            await runtime.refreshBeforePlay(() => false);
+            const offline = { asked, active: runtime.active !== null };
+            online = true;
+            await runtime.refreshBeforePlay(() => false);
+            const newer = { asked, active: runtime.active !== null, stopped, phase: phases[0] };
+            await runtime.gameUpdate;
+            publish();
+            await runtime.refreshBeforePlay(() => false);
+            return { gameOpen, offline, newer, updates, soonAgain: { asked, active: runtime.active !== null } };
+          } finally {
+            PatchClient.prototype.fetchManifest = originalFetch;
+            PatchClient.prototype.update = originalUpdate;
+            await runtime.shutdown();
+            await fs.rm(root, { recursive: true, force: true });
+          }
+        },
+        { clientRuntime: clientRuntimeModule, patchClient: patchClientModule, paths: pathsModule },
+      );
+      expect(result).toEqual({
+        gameOpen: { asked: 0, active: true },
+        offline: { asked: 1, active: true },
+        newer: { asked: 2, active: false, stopped: 1, phase: "starting" },
+        updates: 1,
+        soonAgain: { asked: 2, active: true },
       });
     } finally {
       await closeOffline(fixture);

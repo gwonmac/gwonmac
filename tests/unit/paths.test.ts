@@ -75,7 +75,6 @@ describe("resolved profile paths", () => {
       game: `${root}/game`,
       artifacts: `${root}/game/artifacts`,
       previousArtifacts: `${root}/game/artifacts.previous`,
-      rejectedClient: `${root}/game/rejected-client.json`,
       clientVerdict: `${root}/game/client-verdict.json`,
       compatibility: `${root}/game/compatibility`,
       enhancements: `${root}/game/enhancements`,

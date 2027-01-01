@@ -785,6 +785,18 @@ export const APP_AND_UPDATE_EVENT_SCHEMA = {
     level: "warn",
     fields: { fingerprint: digestOrNull },
   },
+  "client.recheckFailed": {
+    scope: "app",
+    subsystem: "update",
+    level: "info",
+    fields: { code },
+  },
+  "client.replacedBeforePlay": {
+    scope: "app",
+    subsystem: "update",
+    level: "info",
+    fields: { fingerprint: digestOrNull },
+  },
   "client.integrityMetadataReady": {
     scope: "app",
     subsystem: "update",

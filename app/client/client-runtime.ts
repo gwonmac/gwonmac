@@ -65,12 +65,11 @@ import { encodedChunkLimit } from "../main/core/chunk-format.js";
 import { ChunkStore } from "./chunk-store.js";
 import { prepareClientModule } from "./certification/client-module.js";
 import {
-  clearRejectedClient,
+  clientFingerprint,
   confirmClientCandidate,
   pendingCandidateFingerprint,
   readClientCandidate,
-  readRejectedClient,
-  rejectClientCandidate,
+  rollbackClientCandidate,
   restoreInvalidClientCandidate,
 } from "./client-compatibility.js";
 import { sha256File } from "./derived-wasm.js";
@@ -143,6 +142,11 @@ const RELEASE_LAUNCHES = Object.freeze([
   }),
 ]);
 
+/** Play asks ArenaNet again when its last answer is older than this. */
+const RECHECK_AFTER_MS = 60 * 60_000;
+/** Play waits no longer than this for that answer, then opens the client it has. */
+const RECHECK_TIMEOUT_MS = 5_000;
+
 interface ClientRuntimeOptions {
   paths: GamePaths;
   hostVersion: string;
@@ -182,6 +186,10 @@ export class ClientRuntime {
   } | null = null;
   private gameUpdate: Promise<void> | null = null;
   private gameUpdateAbort: AbortController | null = null;
+  /** When ArenaNet last confirmed which client is current, on the `performance.now()` clock. */
+  private checkedAt: number | null = null;
+  /** The client that crashed in this app session; only the next app start tries it again. */
+  private rolledBack: string | null = null;
   /** Exact candidate identity captured by a renderer before it loads glue. */
   private candidateHealthToken: ClientHealthToken | null = null;
   private readonly patchFetch: PatchFetch;
@@ -776,11 +784,7 @@ export class ClientRuntime {
       // the complete verified rollback generation. A valid pending marker is
       // deliberately preserved: closing the app is not evidence of failure.
       if (installedCandidate.status === "invalid") {
-        const rollback = await restoreInvalidClientCandidate({
-          artifacts: this.options.paths.artifacts,
-          rejectedPath: this.options.paths.rejectedClient,
-          hostVersion: this.options.hostVersion,
-        });
+        const rollback = await restoreInvalidClientCandidate(this.options.paths.artifacts);
         if (rollback) {
           logEvent({
             k: "client.candidateRolledBack",
@@ -804,22 +808,9 @@ export class ClientRuntime {
           code: errorCode(error),
         });
       }
-      const blockedFingerprint = await readRejectedClient(
-        this.options.paths.rejectedClient,
-        this.options.hostVersion,
-      );
-      const result = await patchClient.update({ blockedFingerprint, signal });
+      const result = await patchClient.update({ signal });
       signal.throwIfAborted();
-      if (result.blocked) {
-        await this.activatePublishedAndReady("rejected-candidate-fallback");
-        gauge("update.usingCachedClient", true);
-        updateSpan.end({
-          status: "rejectedCandidateSkipped",
-          code: null,
-          fingerprint: diagnosticDigest(result.fingerprint),
-        });
-        return;
-      }
+      this.checkedAt = performance.now();
       const active = await this.activateManifest(
         result.manifest,
         result.fingerprint,
@@ -896,10 +887,44 @@ export class ClientRuntime {
     return operation;
   }
 
+  /**
+   * Looks for a newer client before Play opens the first game, because the app can stay open for
+   * days and ArenaNet refuses an old client. A newer one withdraws the active client and runs the
+   * same update as an app start; the launch queue waits for it. Without an answer the active
+   * client stays. An open game keeps its files: `gameOpen` is asked again right before the change.
+   */
+  async refreshBeforePlay(gameOpen: () => boolean): Promise<void> {
+    if (
+      this.options.cachedOnly || !this.activeSlot.current || gameOpen()
+      || (this.checkedAt !== null && performance.now() - this.checkedAt < RECHECK_AFTER_MS)
+    ) return;
+    let current: string;
+    try {
+      const manifest = await new PatchClient({
+        artifactsDir: this.options.paths.artifacts,
+        chunksDir: this.options.paths.chunks,
+        fetch: this.patchFetch,
+      }).fetchManifest(AbortSignal.timeout(RECHECK_TIMEOUT_MS));
+      current = clientFingerprint(manifest);
+    } catch (error) {
+      logEvent({ k: "client.recheckFailed", code: errorCode(error) });
+      return;
+    }
+    const replaced = await this.generationLock.run(async () => {
+      this.checkedAt = performance.now();
+      const active = this.activeSlot.current;
+      if (!active || gameOpen() || current === active.clientFingerprint || current === this.rolledBack) return false;
+      active.store.stop();
+      this.activeSlot.clear();
+      this.candidateHealthToken = null;
+      return true;
+    });
+    if (!replaced) return;
+    logEvent({ k: "client.replacedBeforePlay", fingerprint: diagnosticDigest(current) });
+    void this.requestUpdate();
+  }
+
   async retryClient(relaunch: () => void): Promise<void> {
-    // Retry is an explicit player decision. Clear only the small rejection
-    // record; verified chunks, the rollback generation and user data remain.
-    await clearRejectedClient(this.options.paths.rejectedClient);
     if (!this.activeSlot.current) return this.requestUpdate();
     this.publishProgress({
       ...INITIAL_PROGRESS,
@@ -1044,7 +1069,6 @@ export class ClientRuntime {
       }
       const fingerprint = await confirmClientCandidate({
         artifacts: this.options.paths.artifacts,
-        rejectedPath: this.options.paths.rejectedClient,
         expectedFingerprint: expected.fingerprint,
       });
       if (this.candidateHealthToken === expected) {
@@ -1062,17 +1086,15 @@ export class ClientRuntime {
 
   /**
    * A crashed game window while a candidate client is served is evidence against that client:
-   * reject it and serve the verified previous one. Without a candidate there is nothing to undo.
+   * serve the verified previous one for the rest of this app session. Without a candidate there
+   * is nothing to undo.
    * A window exists only after a client is active, so no update can be running here.
    */
   recoverRendererCrash(): Promise<void> {
     return this.generationLock.run(async () => {
-      const rollback = await rejectClientCandidate({
-        artifacts: this.options.paths.artifacts,
-        rejectedPath: this.options.paths.rejectedClient,
-        hostVersion: this.options.hostVersion,
-      });
+      const rollback = await rollbackClientCandidate(this.options.paths.artifacts);
       if (!rollback) return;
+      this.rolledBack = rollback.fingerprint;
       await this.activatePublishedAndReady("rejected-candidate-fallback");
       logEvent({
         k: "client.candidateRolledBackAfterRendererCrash",

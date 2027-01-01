@@ -50,7 +50,6 @@ function pathsWithMarkers(
     chunks: path.join(root, "chunks"),
     artifacts: path.join(root, "game", "artifacts"),
     previousArtifacts: path.join(root, "game", "artifacts-previous"),
-    rejectedClient: path.join(root, "game", "rejected-client.json"),
     clientVerdict: path.join(root, "game", "client-verdict.json"),
   } as GamePaths;
 }
@@ -83,7 +82,6 @@ test("a launcher full reset removes only global downloaded game data", async () 
     chunks: path.join(fixture, "game", "chunks"),
     artifacts: path.join(fixture, "game", "artifacts"),
     previousArtifacts: path.join(fixture, "game", "artifacts-previous"),
-    rejectedClient: path.join(fixture, "game", "rejected-client.json"),
     clientVerdict: path.join(fixture, "game", "client-verdict.json"),
   } as GamePaths;
   const preserved = [
@@ -100,7 +98,6 @@ test("a launcher full reset removes only global downloaded game data", async () 
       await mkdir(directory, { recursive: true });
       await writeFile(path.join(directory, "owned"), "remove");
     }
-    await writeFile(paths.rejectedClient, "remove");
     await writeFile(paths.clientVerdict, "remove");
     for (const file of preserved) {
       await mkdir(path.dirname(file), { recursive: true });
@@ -110,7 +107,7 @@ test("a launcher full reset removes only global downloaded game data", async () 
 
     await applyPendingCacheClear(paths);
 
-    for (const removed of [paths.chunks, paths.artifacts, paths.previousArtifacts, paths.rejectedClient, paths.clientVerdict, marker]) {
+    for (const removed of [paths.chunks, paths.artifacts, paths.previousArtifacts, paths.clientVerdict, marker]) {
       await assert.rejects(stat(removed), { code: "ENOENT" });
     }
     for (const file of preserved) assert.equal(await readFile(file, "utf8"), "keep");

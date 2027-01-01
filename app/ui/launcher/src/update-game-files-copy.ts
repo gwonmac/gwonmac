@@ -170,7 +170,7 @@ export function playableNoticePresentation(
     case "rejected-candidate-fallback":
       return {
         title: "Playing the previous Guild Wars version",
-        detail: "The newest one did not start correctly on this Mac.",
+        detail: "The newest one did not start correctly on this Mac. The launcher tries it again at its next start.",
         retry: true,
       };
     case "update-failed-previous-restored":

@@ -103,7 +103,7 @@ class AccountsFixture {
   }
 }
 
-async function fixture(options: { allowUnreadyLaunch?: boolean; servedBecause?: NoticeCode } = {}) {
+async function fixture(options: { allowUnreadyLaunch?: boolean; servedBecause?: NoticeCode; refreshClient?: () => Promise<void> } = {}) {
   const root = await mkdtemp(join(tmpdir(), "gw-launcher-orchestrator-"));
   roots.push(root);
   const loaded = await loadOrCreateLauncherState(join(root, "launcher-state.json"), "migrated-multi");
@@ -123,6 +123,7 @@ async function fixture(options: { allowUnreadyLaunch?: boolean; servedBecause?: 
     accounts,
     state,
     activeClient: () => active ? { servedBecause: options.servedBecause ?? null } : null,
+    refreshClient: options.refreshClient ?? (async () => undefined),
     getProgress: () => progress,
     getAppUpdate: () => ({ phase: "idle", currentVersion: "1.0.0" }),
     getSettings: () => DEFAULT_SETTINGS,
@@ -143,6 +144,11 @@ async function fixture(options: { allowUnreadyLaunch?: boolean; servedBecause?: 
     activate(value: DownloadProgress = { phase: "ready", label: "Ready", received: 1, total: 1, bytesPerSecond: 0, secondsRemaining: null }) {
       active = true;
       progress = value;
+      orchestrator.clientChanged();
+    },
+    withdraw() {
+      active = false;
+      progress = { ...progress, phase: "starting" } as DownloadProgress;
       orchestrator.clientChanged();
     },
     fail() {
@@ -190,6 +196,26 @@ describe("main-owned launcher orchestration", () => {
       },
       notice: null,
     });
+  });
+
+  it("does not open an outdated client while Play looks for a newer one", async () => {
+    let answer!: () => void;
+    const value = await fixture({ refreshClient: () => new Promise((resolve) => { answer = resolve; }) });
+    value.activate();
+    const playing = value.orchestrator.play([first]);
+    // A tick of the background download must not open the client that is being checked.
+    value.activate();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(value.accounts.opened, []);
+
+    value.withdraw();
+    answer();
+    await playing;
+    assert.deepEqual(value.accounts.opened, []);
+
+    value.activate();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(value.accounts.opened, [first]);
   });
 
   it("keeps the reason for an older client while its files download", async () => {
