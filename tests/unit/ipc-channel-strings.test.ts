@@ -82,7 +82,7 @@ const CASES = {
     "gw:trade:market-rates:get",
     "gw:trade:retry",
     "gw:trade:saved:get",
-    "gw:trade:saved:set",
+    "gw:trade:saved:update",
     "gw:trade:search",
     "gw:trade:subscribe",
     "gw:trade:unsubscribe",
