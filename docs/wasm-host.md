@@ -305,7 +305,7 @@ counters.
 ## Shader guard
 
 `app/renderer/gl-shader-guard.ts` corrects the shader text that the client
-hands to WebGL. Two mistakes:
+hands to WebGL. Four mistakes:
 
 - Direct3D 9 limits the two vertex colours to 0..1 before a pixel shader reads
   them. The client relies on that, because its maps hold lights that remove
@@ -314,6 +314,20 @@ hands to WebGL. Two mistakes:
 - Six material shaders use a texture coordinate register as a temporary. The
   client does not declare it, so the shader does not compile and the object is
   drawn in magenta. The guard declares it.
+- A shader must say whether a stage holds a flat picture or a cube map of the
+  surroundings. Older Direct3D 9 shaders do not, so the client looks at the
+  texture coordinate with the stage's own number. A shader can read a stage
+  with another coordinate, and the client's own shiny ground passes no answer
+  at all. The stage then shows a texture that an earlier draw left there, or
+  black: the dervish, ritualist and paragon armour with a reflection turns
+  pale, ice ground shows strips of other tiles, and some objects turn black.
+  When the client links a program, the guard reads the vertex shader: a
+  coordinate with three parts is a direction into a cube map. If a stage is
+  wrong, the program gets a corrected copy of the fragment shader. The client's
+  own shader stays, because other programs share it.
+- With high terrain quality, the shiny ground uses three instructions that the
+  client cannot translate (`texm3x3pad`, `texm3x3vspec`). The pass does not
+  compile. The guard writes what they do in Direct3D 9.
 
 It runs in the standard diagnostic profile.
 
