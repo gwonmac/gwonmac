@@ -24,6 +24,12 @@ const POINTER_ROAM = 16;
 // dropped. Four cross a drag's whole range; further is a teleport, not a drag.
 const MAX_POINTER_REGRABS = 4;
 
+// How long after a left or middle press a cursor hide still answers that press.
+// The client hides its cursor within a tick when the press starts rotating the
+// character portrait; a later hide belongs to something else, such as the
+// server accepting a salvage, and must not capture an item drag.
+const ROTATION_HIDE_WINDOW_MS = 250;
+
 // ArenaNet's web client identifies a binding by KeyboardEvent.key, which is a
 // character from the active keyboard layout. Give each main-block position a
 // unique stable US-layout character instead. `code` already is the browser's
@@ -184,10 +190,11 @@ export const installGameInput = ({
     automaticEnter = null;
   };
   let virtualCursor: { x: number; y: number } | null = null;
-  let pointerWanted = false;
-  // A right press the client has not yet classified: true until the cursor
-  // consumer reports the hide that marks mouse-look, or the button comes up.
-  let modeWatch = false;
+  // The held button the pointer lock belongs to, from the moment it is wanted.
+  let lockButton: number | null = null;
+  // A press the client has not yet classified: set until the cursor consumer
+  // reports the hide that marks a rotation, or the button comes up.
+  let modeWatch: { button: number; until: number } | null = null;
   // The lock state the trace last reported, which is not the same as the lock
   // state. A right-click shorter than the lock's round trip resolves its
   // request after the button is already up, so the exit below runs before the
@@ -197,9 +204,6 @@ export const installGameInput = ({
   // came out of the trace as "released" twice with no "engaged" above it.
   let lockTraced = false;
 
-  function stopModeWatch() {
-    modeWatch = false;
-  }
   let releasing = false;
   let wheelRemainder = 0;
   let wheelDirection = 0;
@@ -233,7 +237,7 @@ export const installGameInput = ({
   ) => {
     if (!virtualCursor) return false;
     const modifiers = heldButtons.get(button) ??
-      (buttons & 2 ? heldButtons.get(2) : undefined);
+      (lockButton === null ? undefined : heldButtons.get(lockButton));
     return canvas.dispatchEvent(new MouseEvent(type, {
       bubbles: true,
       cancelable: true,
@@ -297,8 +301,8 @@ export const installGameInput = ({
   // Event order within a frame cannot fix that; the client resyncs its
   // absolute position from the first real mousemove after the lock ends.
   function releasePointer() {
-    pointerWanted = false;
-    stopModeWatch();
+    lockButton = null;
+    modeWatch = null;
     virtualCursor = null;
     canvas.classList.remove('cursor-hidden');
     if (document.pointerLockElement === canvas) document.exitPointerLock();
@@ -332,7 +336,7 @@ export const installGameInput = ({
     const input = heldButtons.get(button);
     if (!input) return;
     heldButtons.delete(button);
-    if (button === 2) releasePointer();
+    if (button === lockButton) releasePointer();
     dispatchButtonRelease(input, currentButtons());
   }
 
@@ -824,7 +828,9 @@ export const installGameInput = ({
   // runs out of the room a re-anchor gives it. Release and re-press at center
   // while the physical button stays held, then spend the rest of the delta in
   // the same tick — deferring the remainder to the next animation frame froze
-  // the camera for that frame.
+  // the camera for that frame. Only the right button re-anchors: a left release
+  // and press at the centre would click whatever is there, so a portrait drag
+  // stops at its range and drops the surplus.
   const sendDelta = (movementX: number, movementY: number) => {
     if (!virtualCursor) return;
     const rect = canvas.getBoundingClientRect();
@@ -856,18 +862,27 @@ export const installGameInput = ({
       sendMouse('mousemove', rect, buttons, 0, stepX, stepY);
       restX -= stepX;
       restY -= stepY;
-      if ((!restX && !restY) || regrab === MAX_POINTER_REGRABS) return;
+      if (
+        (!restX && !restY) || lockButton !== 2 || regrab === MAX_POINTER_REGRABS
+      ) return;
       sendMouse('mouseup', rect, buttons & ~2, 2, 0, 0);
       virtualCursor = { x: rect.width / 2, y: rect.height / 2 };
       sendMouse('mousedown', rect, buttons, 2, 0, 0);
     }
   };
 
-  const engagePointerLock = () => {
+  // A camera drag without its lock ends. A portrait drag goes on as a plain one.
+  const lockRefused = () => {
+    if (lockButton === 2) releaseButton(2);
+    else releasePointer();
+  };
+
+  const engagePointerLock = (button: number) => {
+    lockButton = button;
     // The trusted-move handler keeps these coordinates current, so a lock
     // engaged mid-drag seeds the virtual cursor where the pointer now is and
     // the drag continues without a seam.
-    const held = heldButtons.get(2);
+    const held = heldButtons.get(button);
     if (!held) return;
     const rect = canvas.getBoundingClientRect();
     virtualCursor = {
@@ -878,7 +893,7 @@ export const installGameInput = ({
     try {
       const request = canvas.requestPointerLock();
       request?.then(() => {
-        if (!pointerWanted && document.pointerLockElement === canvas) {
+        if (lockButton === null && document.pointerLockElement === canvas) {
           document.exitPointerLock();
         }
       }).catch((error: unknown) => {
@@ -887,7 +902,7 @@ export const installGameInput = ({
             '[warn] pointer lock refused:',
             error instanceof Error ? error.message : String(error),
           );
-          releaseButton(2);
+          lockRefused();
         });
     } catch (error) {
       diagnostics?.event('pointerLock.failed', error);
@@ -895,13 +910,28 @@ export const installGameInput = ({
         '[warn] pointer lock refused:',
         error instanceof Error ? error.message : String(error),
       );
-      releaseButton(2);
+      lockRefused();
     }
   };
 
   canvas.addEventListener('mousedown', (event) => {
-    if (event.button !== 2 || !event.isTrusted) return;
-    pointerWanted = true;
+    if (!event.isTrusted) return;
+    const hidden = clientCursorHidden ? clientCursorHidden() : null;
+    if (event.button !== 2) {
+      // Rotating the character portrait enters the same client mode as
+      // mouse-look, under the button that pressed it, and nothing else does:
+      // item, window and slider drags keep the client's cursor shown. So only
+      // the hide may lock here, never the press, and without the readout the
+      // drag stays as it is.
+      if (event.button <= 1 && hidden === false && lockButton === null && !modeWatch) {
+        modeWatch = {
+          button: event.button,
+          until: performance.now() + ROTATION_HIDE_WINDOW_MS,
+        };
+      }
+      return;
+    }
+    lockButton = 2;
     // Right-click is two modes the press alone cannot tell apart: mouse-look,
     // which needs the lock and the roam walk, and a map/UI pan, which must
     // stay a plain absolute drag or the cursor vanishes and the pan jumps.
@@ -909,12 +939,12 @@ export const installGameInput = ({
     // within a tick — so when that readout is available the lock waits for
     // it. Without the readout the lock engages at the press, as it always
     // has: today's behaviour is the fallback, not the map's.
-    const hidden = clientCursorHidden ? clientCursorHidden() : null;
     if (hidden !== false) {
-      engagePointerLock();
+      modeWatch = null;
+      engagePointerLock(2);
       return;
     }
-    modeWatch = true;
+    modeWatch = { button: 2, until: Number.POSITIVE_INFINITY };
   }, true);
 
   // The cursor consumer announces the hide on the frame it reads it. Polling
@@ -922,9 +952,11 @@ export const installGameInput = ({
   // consumer's, and a short drag could end before that timer fired: the lock
   // was never taken and the pointer travelled across the screen.
   window.addEventListener(CLIENT_CURSOR_HIDDEN_EVENT, () => {
-    if (!modeWatch) return;
-    stopModeWatch();
-    if (pointerWanted && heldButtons.has(2)) engagePointerLock();
+    const watch = modeWatch;
+    modeWatch = null;
+    if (watch && performance.now() <= watch.until && heldButtons.has(watch.button)) {
+      engagePointerLock(watch.button);
+    }
   });
 
   document.addEventListener('mousemove', (event) => {
@@ -939,10 +971,9 @@ export const installGameInput = ({
   }, true);
 
   document.addEventListener('mouseup', (event) => {
-    if (event.button === 2 && event.isTrusted) {
-      pointerWanted = false;
-      releasePointer();
-    }
+    if (!event.isTrusted) return;
+    if (event.button === lockButton) releasePointer();
+    else if (event.button === modeWatch?.button) modeWatch = null;
   }, true);
   document.addEventListener('pointerlockchange', () => {
     const locked = document.pointerLockElement === canvas;
@@ -951,16 +982,16 @@ export const installGameInput = ({
       trace?.record({ source: 'renderer', kind: 'pointer-lock', locked });
     }
     canvas.classList.toggle('cursor-hidden', locked);
-    if (locked && !pointerWanted) {
+    if (locked && lockButton === null) {
       document.exitPointerLock();
-    } else if (virtualCursor && !locked) {
-      releaseButton(2);
+    } else if (virtualCursor && !locked && lockButton !== null) {
+      releaseButton(lockButton);
     }
   });
   document.addEventListener('pointerlockerror', () => {
     diagnostics?.event('pointerLock.failed');
     log('[warn] pointer lock failed (needs a user gesture and focused document)');
-    releaseButton(2);
+    lockRefused();
   });
   document.documentElement.addEventListener('mouseleave', releaseButtons);
 
