@@ -434,7 +434,9 @@ function projectionFingerprint(projection: CartographyGridProjection): string {
 
 export function createCartographyGridLayer(document: Document, inspectionOnly = false): CartographyGridLayer {
   const canvas = document.createElement("canvas");
-  const context = canvas.getContext("2d");
+  // Every layer is copied into a native texture. For the small hover picture it is faster to
+  // paint without the GPU; for a full map tile that would take about three times as long.
+  const context = canvas.getContext("2d", {willReadFrequently: inspectionOnly});
   let drawingVersion = "";
   let drawCount = 0;
   let latest: CartographyGridLayerSnapshot | null = null;

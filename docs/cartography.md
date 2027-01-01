@@ -252,7 +252,12 @@ each transform's exact function proof.
 
 Mission and World Map cache artwork in world coordinates, with a margin around
 the visible rectangle. Small pans reuse it. Zoom moves it continuously through
-the native camera; raster detail changes in eighth-octave steps. Textures are
+the native camera and stretches the texture that is there. Nothing is painted
+while the scale changes: a repaint holds the game for tens of milliseconds. When
+the texture no longer covers the view, or is stretched to more than twice its
+size, the map shows no artwork for the rest of the zoom. One sharp repaint
+follows when the scale has held still for 150 ms, with raster detail in
+eighth-octave steps. Textures are
 bounded to 2048 pixels per edge. Hover and Shift inspection use independent
 small textures, so moving the pointer does not rebuild terrain or remaining
 markers. Closing a map withdraws its drawing. As on the Compass, a model that

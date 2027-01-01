@@ -42,7 +42,7 @@ import { createRouteLayer, type RouteDrawing } from "./route-paint.js";
 import { cartographyHoverRevealRadius } from "./cartography-paint.js";
 import { projectMissionMapFrame, projectNativeFrame } from "./frame-placement.js";
 import { createInverseMaskLayer } from "./inverse-mask-layer.js";
-import { nativeMapTileProjection, nativeMapHoverProjection } from "./native-map-tile.js";
+import { createNativeMapTile, nativeMapHoverProjection } from "./native-map-tile.js";
 import type { createNativeCompassRangesLayer } from "./native-compass-ranges-layer.js";
 import type { NativeMapGraphicsLayer } from "./native-map-graphics-layer.js";
 import type { NativeCompassTerrainLayer } from "./native-compass-terrain-layer.js";
@@ -267,6 +267,8 @@ export function mountCartographyOverlay(options: Readonly<{
     let questReached = false;
     const routeDrawings = new Map<number, RouteDrawing>();
     let missionPointProjection: CartographyGridProjection | null = null;
+    const missionTile = createNativeMapTile();
+    const worldTile = createNativeMapTile();
     let worldPointProjection: CartographyGridProjection | null = null;
     const routeTracker = createRouteTracker((target) => {
       const companion = options.modelSources.companion();
@@ -366,6 +368,7 @@ export function mountCartographyOverlay(options: Readonly<{
       missionTerrainLayer.hide();
       missionRouteLayer.hide();
       missionPointProjection = null;
+      missionTile.reset();
     };
     const hideWorld = (): void => {
       options.nativeMapGraphics.hide("world");
@@ -374,6 +377,7 @@ export function mountCartographyOverlay(options: Readonly<{
       worldGridLayer.hide();
       worldRouteLayer.hide();
       worldPointProjection = null;
+      worldTile.reset();
     };
     const hideAllLayers = (): void => {
       hideCompassLayers();
@@ -785,7 +789,7 @@ export function mountCartographyOverlay(options: Readonly<{
           return;
         }
         const mapProjection = projectCartographyGridToMissionMap({ frame: mission, box });
-        const tileProjection = mapProjection === null ? null : nativeMapTileProjection(mapProjection);
+        const tileProjection = mapProjection === null ? null : missionTile.project(mapProjection, now);
         missionPointProjection = mapProjection;
         if (settings.cartographyGridEnabled && state.continent.status === "ready") {
           if (mapProjection === null || tileProjection === null) {
@@ -869,7 +873,12 @@ export function mountCartographyOverlay(options: Readonly<{
         const hoveredCell = settings.cartographyGridEnabled
           ? cartographyCellAtScreenPoint(mapProjection, pointerX, pointerY)
           : null;
-        const tileProjection = nativeMapTileProjection(mapProjection);
+        const tileProjection = worldTile.project(mapProjection, now);
+        if (tileProjection === null) {
+          options.nativeMapGraphics.hide("world");
+          worldHoverLayer.hide(); options.nativeMapGraphics.hide("world_hover");
+          return;
+        }
         if (settings.cartographyGridEnabled) worldGridLayer.update({
           projection: tileProjection,
           style: style.grid,
