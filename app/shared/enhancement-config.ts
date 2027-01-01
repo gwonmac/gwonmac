@@ -91,6 +91,12 @@ export const ENHANCEMENT_CONFIG_FIELDS = Object.freeze([
   ...layout("quest",
     "worldActiveQuestId", "worldQuestLog", "questStride", "questMarker", "questMapTo",
   ),
+  // Whose cursor is active and which element is under the mouse. All zero when
+  // the build has no proof for them; the kernel then shows the active cursor.
+  ...layout("cursor",
+    "cursorOwner", "cursorHovered", "cursorButtons", "cursorDefaultArt",
+    "cursorElementSlot", "cursorArtPending",
+  ),
 ]);
 
 type ConfigField = (typeof ENHANCEMENT_CONFIG_FIELDS)[number];

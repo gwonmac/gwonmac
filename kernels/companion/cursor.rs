@@ -5,8 +5,15 @@
 //! The invariant is the crate's: every step of the handle chase goes through
 //! `memory.rs`, so a cursor the game has not committed, a texture that is not
 //! 32x32, or a chain that no longer resolves ends the read at `None` instead of
-//! loading past the heap. The only address this file writes is `POINTER`, the
-//! host region `companion_init` validated.
+//! loading past the heap. Outside its own statics, the only address this file
+//! writes is `POINTER`, the host region `companion_init` validated.
+//!
+//! The game has one cursor, and only the element under the mouse should set it.
+//! One of the game's setters does not check that: when loot lands in a visible
+//! bag slot, the slot's grab hand becomes the cursor while the mouse is over
+//! the ground, and stays until the hovered thing changes its type. `misplaced`
+//! finds that state, and the file then publishes the default arrow, which it
+//! remembers from the last time the game showed it. Nothing in the game changes.
 //!
 //! `publish` and `tick` write through `POINTER`, so each requires an
 //! `initialize` from a `FEATURE_NATIVE_CURSOR` init; every one of their call
@@ -27,6 +34,17 @@ static mut GENERATION: u32 = 0;
 static mut PUBLISHED: Published = Published::EMPTY;
 static mut DIRTY: bool = true;
 static mut EVENT_COUNT: u32 = 0;
+static mut MISPLACED: bool = false;
+static mut ARROW: Option<Arrow> = None;
+static mut ARROW_PIXELS: [u32; CURSOR_WORDS as usize] = [0; CURSOR_WORDS as usize];
+
+/// The default arrow as the game last uploaded it; its pixels are `ARROW_PIXELS`.
+#[derive(Clone, Copy, PartialEq)]
+struct Arrow {
+    hash: u32,
+    hotspot_x: u32,
+    hotspot_y: u32,
+}
 
 #[derive(Clone, Copy)]
 struct State {
@@ -69,6 +87,10 @@ unsafe fn hash_pixels(source: u32) -> Option<u32> {
     (committed != 0).then_some(hash)
 }
 
+unsafe fn hidden(layout: Layout) -> bool {
+    unsafe { read_i32(layout.cursor_show_count) }.is_some_and(|count| count < 0)
+}
+
 // The readback that fills the colour buffer uses a hard-coded pitch, so a
 // source texture that is not 32x32 would have misfilled it.
 unsafe fn read(layout: Layout) -> Option<State> {
@@ -98,21 +120,85 @@ unsafe fn read(layout: Layout) -> Option<State> {
         return None;
     }
     let hash = unsafe { hash_pixels(source)? };
-    let hidden = unsafe { read_i32(layout.cursor_show_count) }.is_some_and(|count| count < 0);
     Some(State {
         hash,
         hotspot_x,
         hotspot_y,
-        hidden,
+        hidden: unsafe { hidden(layout) },
         source,
     })
+}
+
+/// Whether the colour buffer holds the active art's pixels.
+unsafe fn uploaded(layout: Layout) -> bool {
+    unsafe { read_u32(layout.cursor_active_art) }
+        .and_then(|art| offset(art, layout.cursor_art_pending))
+        .and_then(|address| unsafe { read_u32(address) })
+        == Some(0)
+}
+
+/// Whether an element that is not under the mouse holds the cursor while the
+/// hovered element has none of its own, so the game would show the arrow. A
+/// held button answers no: the game then keeps the hovered element fixed, and a
+/// dragged item may rightly take its cursor from another element.
+unsafe fn misplaced(layout: Layout) -> Option<bool> {
+    if layout.cursor_owner == 0 {
+        return None;
+    }
+    let owner = unsafe { read_u32(layout.cursor_owner)? };
+    let hovered = unsafe { read_u32(layout.cursor_hovered)? };
+    if owner == 0 || hovered == 0 || unsafe { read_u32(layout.cursor_buttons)? } != 0 {
+        return Some(false);
+    }
+    let slot = offset(hovered, layout.cursor_element_slot)?;
+    Some(
+        owner != slot
+            && unsafe { read_u32(slot)? } == 0
+            && unsafe { read_u32(layout.cursor_active_art)? } != layout.cursor_default_art,
+    )
+}
+
+/// Keep the arrow's pixels while the game itself shows it.
+unsafe fn remember_arrow(layout: Layout, state: &State) {
+    let arrow = Arrow {
+        hash: state.hash,
+        hotspot_x: state.hotspot_x,
+        hotspot_y: state.hotspot_y,
+    };
+    if layout.cursor_owner == 0
+        || unsafe { ARROW } == Some(arrow)
+        || unsafe { read_u32(layout.cursor_active_art) } != Some(layout.cursor_default_art)
+        || !unsafe { uploaded(layout) }
+    {
+        return;
+    }
+    let pixels = addr_of_mut!(ARROW_PIXELS) as *mut u32;
+    for index in 0..CURSOR_WORDS {
+        let word = indexed(state.source, index, 4)
+            .and_then(|address| unsafe { read_u32(address) })
+            .unwrap_or(0);
+        // SAFETY: `index` stays below `CURSOR_WORDS`, the array's length.
+        unsafe { write_volatile(pixels.add(index as usize), word) };
+    }
+    unsafe { ARROW = Some(arrow) };
 }
 
 unsafe fn collect(layout: Layout) -> Result<State, u32> {
     if unsafe { read_u32(layout.cursor_software_model) } != Some(0) {
         return Err(FLAG_CURSOR_UNSUPPORTED);
     }
-    unsafe { read(layout) }.ok_or(0)
+    if let (true, Some(arrow)) = unsafe { (MISPLACED, ARROW) } {
+        return Ok(State {
+            hash: arrow.hash,
+            hotspot_x: arrow.hotspot_x,
+            hotspot_y: arrow.hotspot_y,
+            hidden: unsafe { hidden(layout) },
+            source: addr_of_mut!(ARROW_PIXELS) as u32,
+        });
+    }
+    let state = unsafe { read(layout) }.ok_or(0u32)?;
+    unsafe { remember_arrow(layout, &state) };
+    Ok(state)
 }
 
 // `source` is None for a header-only update: it clears CURSOR_VALID without
@@ -149,6 +235,17 @@ unsafe fn publish(published: Published, source: Option<u32>) {
 }
 
 pub(crate) unsafe fn tick(layout: Layout) {
+    // The owner and the hovered element can change without a cursor event. The
+    // arrow stays until the buffer holds the next cursor, so the misplaced one
+    // does not flash up in between.
+    let misplaced =
+        unsafe { ARROW }.is_some() && unsafe { misplaced(layout) }.unwrap_or(false);
+    if misplaced != unsafe { MISPLACED } && (misplaced || unsafe { uploaded(layout) }) {
+        unsafe {
+            MISPLACED = misplaced;
+            DIRTY = true;
+        }
+    }
     if !unsafe { DIRTY } {
         let last = unsafe { PUBLISHED };
         if last.flags & FLAG_CURSOR_VALID == 0 {
@@ -198,6 +295,8 @@ pub(crate) unsafe fn initialize(pointer: u32) {
         PUBLISHED = Published::EMPTY;
         DIRTY = true;
         EVENT_COUNT = 0;
+        MISPLACED = false;
+        ARROW = None;
     }
     // SAFETY: `pointer` is the caller's validated `CURSOR_BYTES` region, and
     // the header, the six reserved words, and `CURSOR_WORDS` pixels are the

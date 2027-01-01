@@ -400,13 +400,12 @@ describe("targeted Enhancement WebAssembly transform", () => {
     const configWords = evidence.configWords as number[];
     assert.deepEqual(evidence.capabilities, CURSOR_ONLY);
     assert.deepEqual(configWords.slice(0, 17), Array<number>(17).fill(0));
-    // Everything past the cursor block belongs to Toolbox, which is off here.
-    // Sized from the contract rather than written out: a literal length has to
-    // be found and corrected every time the layout grows, and is just as likely
-    // to be corrected into agreement with a bug.
+    // Every word that is not the cursor's belongs to Toolbox, which is off here.
+    assert.equal(configWords.length, ENHANCEMENT_CONFIG_WORD_COUNT);
     assert.deepEqual(
-      configWords.slice(29),
-      Array<number>(ENHANCEMENT_CONFIG_WORD_COUNT - 29).fill(0),
+      ENHANCEMENT_CONFIG_FIELDS.filter((field, index) =>
+        field.owner !== "cursor" && configWords[index] !== 0),
+      [],
     );
     assert.deepEqual(
       decodeEnhancementManifest(module, CURSOR_ONLY)?.hooks,

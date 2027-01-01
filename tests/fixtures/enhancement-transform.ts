@@ -639,6 +639,8 @@ export function manifest(bytes: Uint8Array): KnownEnhancementBuild {
         cursorColorBuffer: 19, cursorArtHotspot: 0, cursorArtTexture: 12,
         cursorHandleKey: 8, cursorHandleObject: 0, cursorViewTexture: 8,
         cursorTextureType: 12, cursorTextureWidth: 20, cursorTextureHeight: 24,
+        cursorOwner: 20, cursorHovered: 21, cursorButtons: 22,
+        cursorDefaultArt: 23, cursorElementSlot: 68, cursorArtPending: 16,
       },
     },
     observationBase: { layout: {

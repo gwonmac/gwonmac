@@ -231,8 +231,8 @@ test("dependency pruning is derived from capability contracts", () => {
 });
 
 test("cooldown owns the reusable player skillbar core without Party", () => {
-  assert.equal(ENHANCEMENT_CONFIG_WORD_COUNT * Uint32Array.BYTES_PER_ELEMENT, 608);
-  assert.equal(ENHANCEMENT_LAYOUT_WORD_COUNT, 135);
+  assert.equal(ENHANCEMENT_CONFIG_WORD_COUNT * Uint32Array.BYTES_PER_ELEMENT, 632);
+  assert.equal(ENHANCEMENT_LAYOUT_WORD_COUNT, 141);
   assert.equal(
     new Set(ENHANCEMENT_LAYOUT_FIELDS).size,
     ENHANCEMENT_LAYOUT_FIELDS.length,

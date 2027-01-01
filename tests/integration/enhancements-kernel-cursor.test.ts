@@ -18,10 +18,99 @@ import {
   paintCursor,
   publishedPixels,
   readyCursor,
+  setConfigField,
   TEXTURE_KEY,
 } from "../fixtures/enhancements.ts";
 
+const PLACE = { owner: 0x8020, hovered: 0x8024, buttons: 0x8028, hand: 0x8140 };
+const GROUND = 0x8a00;
+const BAG = 0x8b00;
+const SLOT = 68;
+const PENDING = 16;
+
+/** A kernel that shows the arrow over the ground; `show` is the game's own upload of an art. */
+async function kernelWithPlacement() {
+  const kernel = await createKernel();
+  const { view, config } = kernel;
+  installCursorGraph(view, { hotspotX: 2, hotspotY: 3 });
+  for (const [offset, value] of [[0, 9], [4, 8], [12, ADDRESSES.handle]] as const) {
+    view.setUint32(PLACE.hand + offset, value, true);
+  }
+  setConfigField(config, "cursorOwner", PLACE.owner);
+  setConfigField(config, "cursorHovered", PLACE.hovered);
+  setConfigField(config, "cursorButtons", PLACE.buttons);
+  setConfigField(config, "cursorDefaultArt", ADDRESSES.art);
+  setConfigField(config, "cursorElementSlot", SLOT);
+  setConfigField(config, "cursorArtPending", PENDING);
+  const own = (element: number) => view.setUint32(PLACE.owner, element + SLOT, true);
+  const show = (art: number, seed: number) => {
+    view.setUint32(ADDRESSES.activeArt, art, true);
+    view.setUint32(art + PENDING, 0, true);
+    const words = paintCursor(view, seed);
+    kernel.cursorEvent();
+    return words;
+  };
+  view.setUint32(PLACE.hovered, GROUND, true);
+  own(GROUND);
+  const arrow = show(ADDRESSES.art, 1);
+  assert.equal(kernel.init(), 1);
+  kernel.tick();
+  const shown = () => {
+    kernel.tick();
+    const { pixels, hotspotX, hotspotY, hidden } = publishedPixels(kernel.published());
+    return { pixels, hotspotX, hotspotY, hidden };
+  };
+  const expected = (words: Uint32Array, hotspotX: number, hotspotY: number, hidden = false) =>
+    ({ pixels: expectedRgba(words), hotspotX, hotspotY, hidden });
+  return { kernel, view, own, show, shown, expected, arrow };
+}
+
 describe("Companion cursor kernel", () => {
+  it("shows the arrow when loot puts the bag's hand on the cursor over the ground", async () => {
+    const { view, own, show, shown, expected, arrow } = await kernelWithPlacement();
+    own(BAG);
+    const hand = show(PLACE.hand, 2);
+    assert.deepEqual(shown(), expected(arrow, 2, 3));
+    view.setInt32(ADDRESSES.showCount, -1, true);
+    assert.deepEqual(shown(), expected(arrow, 2, 3, true));
+    view.setInt32(ADDRESSES.showCount, 0, true);
+
+    // The mouse reaches the bag slot: the hand is right, and no event says so.
+    view.setUint32(PLACE.hovered, BAG, true);
+    view.setUint32(BAG + SLOT, PLACE.hand, true);
+    assert.deepEqual(shown(), expected(hand, 9, 8));
+  });
+
+  it("goes from the arrow to the next cursor without showing the hand", async () => {
+    const { view, own, show, shown, expected, arrow } = await kernelWithPlacement();
+    own(BAG);
+    show(PLACE.hand, 2);
+    assert.deepEqual(shown(), expected(arrow, 2, 3));
+    // An enemy comes under the mouse. Its art is active but not uploaded yet.
+    own(GROUND);
+    view.setUint32(GROUND + SLOT, PLACE.hand, true);
+    view.setUint32(PLACE.hand + PENDING, 1, true);
+    assert.deepEqual(shown(), expected(arrow, 2, 3));
+    const sword = show(PLACE.hand, 3);
+    assert.deepEqual(shown(), expected(sword, 9, 8));
+  });
+
+  for (const [name, allow] of [
+    ["the hovered element owns it", ({ own }) => own(GROUND)],
+    ["a button is held, as in an item drag", ({ view }) => view.setUint32(PLACE.buttons, 1, true)],
+    ["the hovered element has its own cursor", ({ view }) =>
+      view.setUint32(GROUND + SLOT, PLACE.hand, true)],
+    ["nothing is hovered", ({ view }) => view.setUint32(PLACE.hovered, 0, true)],
+  ] as [string, (fixture: Awaited<ReturnType<typeof kernelWithPlacement>>) => void][]) {
+    it(`keeps the game's cursor while ${name}`, async () => {
+      const fixture = await kernelWithPlacement();
+      fixture.own(BAG);
+      allow(fixture);
+      const hand = fixture.show(PLACE.hand, 2);
+      assert.deepEqual(fixture.shown(), fixture.expected(hand, 9, 8));
+    });
+  }
+
   it("rejects a cursor region of the wrong size, alignment, or extent", async () => {
     const kernel = await createKernel();
     assert.equal(kernel.init({ cursorSize: COMPANION_CURSOR_BYTES - 1 }), 0);

@@ -676,6 +676,14 @@ The official client already decodes the cursor. The host must convert BGRA to
 RGBA, and an art pointer is not a stable identity. The implementation uses
 bounded pixel content and a Retina cursor candidate.
 
+The client has one cursor, and one of its setters does not check that its element
+is under the mouse. Loot that lands in a visible bag slot can therefore leave the
+grab hand on the screen. When another element owns the cursor, the hovered
+element has none of its own, and no mouse button is held, the kernel publishes
+the default arrow, which it copied while the client last showed it. It only
+reads the client. A client without proof of the owner and the hovered element
+gets zero for these words, and the kernel shows the client's own cursor.
+
 Do not reintroduce an artwork bundle, remote cursor download, user size setting,
 or parallel JavaScript decoder.
 

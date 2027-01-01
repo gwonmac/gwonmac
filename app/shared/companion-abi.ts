@@ -3,8 +3,8 @@
  * Renderer, scripts, and tests derive their ABI constants from this descriptor.
  */
 export const COMPANION_ABI = Object.freeze({
-  kernel: 28,
-  config: Object.freeze({ bytes: 608 }),
+  kernel: 29,
+  config: Object.freeze({ bytes: 632 }),
   snapshot: Object.freeze({ abi: 4, bytes: 64 }),
   friends: Object.freeze({ abi: 1, bytes: 12_312, slots: 128, nameUnits: 20 }),
   whispers: Object.freeze({ abi: 2, bytes: 9_828, snapshotBytes: 9_236, slots: 32, nameUnits: 20, messageUnits: 120 }),

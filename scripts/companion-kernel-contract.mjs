@@ -124,7 +124,10 @@ export const COMPANION_KERNEL_DYLINK0 = Object.freeze([
   // 4736 -> 4776: the active quest adds five config words to the static
   //               layout and four words to the zero Progress record; the
   //               linker pads one word.
-  0x01, 0x05, 0xa8, 0x25, 0x03, 0x00, 0x00,
+  // 4776 -> 8912: the kernel remembers the default arrow's 32x32 pixels (4096
+  //               bytes) with their identity and state (16), and the static
+  //               layout gains six cursor-placement words.
+  0x01, 0x05, 0xd0, 0x45, 0x03, 0x00, 0x00,
 ]);
 
 const WASM_PAGE_BYTES = 65_536;

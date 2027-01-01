@@ -10,6 +10,7 @@
  */
 import { isDeepStrictEqual } from "node:util";
 import { isDigest } from "../../shared/digest.js";
+import type { EnhancementCursorLayout } from "../../shared/enhancement-config.js";
 import {
   ENHANCEMENT_CAPABILITY_FIELDS,
   intersectEnhancementCapabilities,
@@ -82,7 +83,25 @@ function matchesCursorProof(
     && candidate.layout.cursorViewTexture === expected.layout.cursorViewTexture
     && candidate.layout.cursorTextureType === expected.layout.cursorTextureType
     && candidate.layout.cursorTextureWidth === expected.layout.cursorTextureWidth
-    && candidate.layout.cursorTextureHeight === expected.layout.cursorTextureHeight;
+    && candidate.layout.cursorTextureHeight === expected.layout.cursorTextureHeight
+    && matchesCursorPlacement(candidate.layout, expected.layout);
+}
+
+/** The cursor's owner and the hovered element are proved together, or all zero. */
+function matchesCursorPlacement(
+  candidate: EnhancementCursorLayout,
+  expected: EnhancementCursorLayout,
+): boolean {
+  const words = [
+    candidate.cursorOwner, candidate.cursorHovered, candidate.cursorButtons,
+    candidate.cursorDefaultArt, candidate.cursorElementSlot, candidate.cursorArtPending,
+  ];
+  if (words.every((word) => word === 0)) return true;
+  return words.every((word) => word > 0)
+    && candidate.cursorOwner === candidate.cursorActiveArt - 8
+    && new Set(words).size === words.length
+    && candidate.cursorElementSlot === expected.cursorElementSlot
+    && candidate.cursorArtPending === expected.cursorArtPending;
 }
 
 function matchesObservationBase(
