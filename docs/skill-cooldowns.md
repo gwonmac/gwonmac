@@ -83,8 +83,8 @@ or an active flush reports busy before allocating or changing any resource;
 the host retries on a later frame. This also applies to the first atlas upload.
 A repack retextures every retained label, which Guild Wars forbids while its
 renderer still holds one (`m_renderRefCount == 0` in `GrModel.cpp` aborts the client). The upload
-then reports busy and changes nothing; labels keep the current atlas until a
-later render repacks again. [Cartography](cartography.md) describes the shared
+then reports busy and changes nothing; labels keep the current atlas. A busy
+label or atlas is sent again on the next animation frame until it is taken. [Cartography](cartography.md) describes the shared
 guard.
 
 Every HUD change waits until the client's own frame has ended

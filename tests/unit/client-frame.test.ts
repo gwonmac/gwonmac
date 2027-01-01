@@ -50,15 +50,15 @@ const canvas = () => ({ width: 64, height: 64, getContext: () => new Proxy({}, {
 }) });
 const fakeDocument = () => ({ defaultView: new EventTarget(), createElement: canvas }) as unknown as Document;
 
-function hud(calls: string[]) {
+function hud(calls: string[], document = fakeDocument(), labelResult = 1) {
   const memory = new WebAssembly.Memory({ initial: 80 });
   return createNativeHudLayer({ memory, malloc: () => 1024, free: () => undefined,
     gwonmac_hud_reset: () => { calls.push("reset"); },
     gwonmac_hud_atlas: () => { calls.push("atlas"); return 1; },
     gwonmac_hud_label: (region: number) => {
       const view = new DataView(memory.buffer, region);
-      calls.push(`label ${view.getUint32(8, true)}: ${view.getUint32(20, true)}`); return 1;
-    } }, fakeDocument());
+      calls.push(`label ${view.getUint32(8, true)}: ${view.getUint32(20, true)}`); return labelResult;
+    } }, document);
 }
 
 test("a HUD label withdrawn during a suspended client frame is withdrawn when the frame ends", async () => {
@@ -173,4 +173,14 @@ test("a client that exited or aborted gets no more graphics calls", async () => 
     layer.update("cooldowns", []); layer.update("cooldowns", label);
     assert.deepEqual(calls.splice(0), [], `${state}: our timers go on, the client is not called`);
   }
+
+  const document = fakeDocument(), due: (() => void)[] = [];
+  Object.assign(document.defaultView!, { requestAnimationFrame: (callback: () => void) => due.push(callback) });
+  const frame = suspendedFrame();
+  const busy = hud(calls, document, 2);
+  await frame.finish();
+  busy.update("cooldowns", label);
+  assert.equal(due.length, 1, "a busy label waits for the next frame");
+  calls.length = 0; frame.abortNow(); due.splice(0)[0]!();
+  assert.deepEqual([calls, due.length], [[], 0], "the retry ends with the client");
 });
