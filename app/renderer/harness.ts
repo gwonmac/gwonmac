@@ -571,6 +571,7 @@ let host: typeof import('./graphics.js') &
   typeof import('./wasm-memory-attribution.js') &
   typeof import('./gl-program-cache.js') &
   typeof import('./gl-texture-guard.js') &
+  typeof import('./gl-shader-guard.js') &
   typeof import('./filesystem.js') &
   typeof import('./input.js') &
   typeof import('./input-trace.js') &
@@ -652,7 +653,10 @@ Module = {
   // Take over instantiation so the EGL imports can be patched first.
   instantiateWasm(imports, success) {
     // Innermost, so the texture layers below cannot pass it.
-    if (glOverridesEnabled) host.installGlTextureGuard({ imports, log });
+    if (glOverridesEnabled) {
+      host.installGlTextureGuard({ imports, log });
+      host.installGlShaderGuard(WebGL2RenderingContext.prototype);
+    }
     const memoryAttribution = host.installWasmMemoryAttribution({
       imports,
       module: Module,
@@ -1313,6 +1317,7 @@ function loadGlue(isProxyRouteLabel: (route: string) => boolean) {
       graphics,
       glProgramCache,
       glTextureGuard,
+      glShaderGuard,
       filesystem,
       input,
       inputTraceModule,
@@ -1339,6 +1344,7 @@ function loadGlue(isProxyRouteLabel: (route: string) => boolean) {
       import('./graphics.js'),
       import('./gl-program-cache.js'),
       import('./gl-texture-guard.js'),
+      import('./gl-shader-guard.js'),
       import('./filesystem.js'),
       import('./input.js'),
       import('./input-trace.js'),
@@ -1365,6 +1371,7 @@ function loadGlue(isProxyRouteLabel: (route: string) => boolean) {
       ...graphics,
       ...glProgramCache,
       ...glTextureGuard,
+      ...glShaderGuard,
       ...filesystem,
       ...input,
       ...inputTraceModule,

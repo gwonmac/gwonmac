@@ -268,6 +268,21 @@ mistakes in the client's texture code:
 It runs in the standard diagnostic profile. `docs/diagnostics.md` explains its
 counters.
 
+## Shader guard
+
+`app/renderer/gl-shader-guard.ts` corrects the shader text that the client
+hands to WebGL. Two mistakes:
+
+- Direct3D 9 limits the two vertex colours to 0..1 before a pixel shader reads
+  them. The client relies on that, because its maps hold lights that remove
+  light. Without the limit, surfaces near such lights turn too dark or black.
+  The guard adds the limit at the end of each vertex shader.
+- Six material shaders use a texture coordinate register as a temporary. The
+  client does not declare it, so the shader does not compile and the object is
+  drawn in magenta. The guard declares it.
+
+It runs in the standard diagnostic profile.
+
 ## Key label repair
 
 The official client labels every letter and digit key as the next one. Its
