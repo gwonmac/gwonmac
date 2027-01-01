@@ -59,7 +59,7 @@ export async function writeAll(handle: ByteSink, data: Uint8Array): Promise<void
 }
 
 /**
- * fsync a directory, so the rename that created an entry in it survives a
+ * fsync a file, or a directory so the rename that created an entry in it survives a
  * crash. Without this the file contents are durable but the name is not.
  *
  * Limitation: on macOS `fsync(2)` reaches the drive but does not force the
@@ -67,8 +67,8 @@ export async function writeAll(handle: ByteSink, data: Uint8Array): Promise<void
  * does not expose. This is correct against process and OS crashes, which is the
  * failure mode we face; it is not a claim about sudden power loss.
  */
-async function syncDirectory(dir: string): Promise<void> {
-  const handle = await open(dir, "r");
+async function syncEntry(path: string): Promise<void> {
+  const handle = await open(path, "r");
   try {
     await handle.sync();
   } finally {
@@ -86,7 +86,7 @@ export async function writeAtomic(
   try {
     await rename(tmp, path);
     published = true;
-    await syncDirectory(dir);
+    await syncEntry(dir);
   } catch (error) {
     await unlink(tmp).catch(() => undefined);
     if (published) throw new AtomicPublicationUnconfirmedError({ cause: error });
@@ -154,7 +154,7 @@ export async function writeAtomicExclusive(
   try {
     await link(tmp, path);
     published = true;
-    await syncDirectory(dir);
+    await syncEntry(dir);
   } catch (cause) {
     throw new AtomicExclusiveWriteError(published, { cause });
   } finally {
@@ -168,6 +168,19 @@ export async function writeAtomicJson(
   mode?: number,
 ): Promise<void> {
   await writeAtomic(path, JSON.stringify(value), mode);
+}
+
+/**
+ * Gives a finished folder its final name: every file and folder in it, then the rename, then the
+ * parent reach the disk in that order, so the final name never holds a half-written file.
+ */
+export async function publishDirectory(staged: string, target: string): Promise<void> {
+  for (const entry of await readdir(staged, { recursive: true, withFileTypes: true })) {
+    await syncEntry(join(entry.parentPath, entry.name));
+  }
+  await syncEntry(staged);
+  await rename(staged, target);
+  await syncEntry(dirname(target));
 }
 
 /** Chunk publication: write under a unique temp name in the same directory, then rename. */
