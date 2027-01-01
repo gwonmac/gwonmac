@@ -57,8 +57,8 @@ still receive the traffic the game needs. See [SECURITY.md](SECURITY.md).
 
 ## Build from source
 
-You need macOS on Apple Silicon, Xcode Command Line Tools, Node.js 22.19 or
-newer, pnpm 11, and Rust through rustup.
+You need macOS, Xcode Command Line Tools, Node.js 22.19 or newer, pnpm 11, and
+Rust through rustup.
 
 ```bash
 xcode-select --install
@@ -66,6 +66,10 @@ corepack enable
 pnpm install --frozen-lockfile
 pnpm dev
 ```
+
+Releases support Apple Silicon only. On an Intel Mac you can build the app
+yourself with x64 Node.js. We do not test that build, and it does not update
+itself.
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) before you open a pull request.
 Maintainer docs are in [docs/](docs/); agent instructions are in
