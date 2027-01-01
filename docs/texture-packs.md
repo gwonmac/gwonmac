@@ -5,6 +5,10 @@ Windows injector. gwonmac reads texture files from a `.tpf`, prepares a private
 local generation, and substitutes only textures whose legacy TexMod hash
 matches an upload from the official Guild Wars client.
 
+The hash reads every pixel, so the renderer first compares the size: a texture
+whose size is not in the pack is never hashed. Without this, each update of our
+own map pictures (up to 2048 x 2048) stopped the game for about half a second.
+
 This is a texture compatibility feature. It is not a plugin system: packs
 cannot run code, read game state, send input, open the network, or change game
 files.

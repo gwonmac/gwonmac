@@ -160,11 +160,16 @@ export function installTexturePack({
   log: (...values: unknown[]) => void;
 }): InstalledTexturePack | null {
   const byTarget = new Map(entries.map((entry) => [entry.target, entry]));
+  // The checksum reads every pixel, up to four times. Our own map pictures are as large as
+  // 2048 x 2048, so a picture whose size is not in the pack must not get that far.
+  const sizes = new Set(entries.map((entry) => `${entry.width}x${entry.height}`));
+  const sizeInPack = (width: number, height: number) => sizes.has(`${width}x${height}`);
   let replacements = 0;
   const installed = installTextureUploadProvider(imports, module, {
     id: "texture-pack",
     priority: 0,
     identifyRgba: (bytes, upload): Match | null => {
+      if (!sizeInPack(upload.width, upload.height)) return null;
       for (const mode of MODES) {
         const entry = byTarget.get(texmodHash(bytes, upload.width, upload.height, mode));
         if (entry && entry.width === upload.width && entry.height === upload.height) return { entry, mode };
@@ -172,6 +177,7 @@ export function installTexturePack({
       return null;
     },
     identifyCompressed: (bytes, upload): Match | null => {
+      if (!sizeInPack(upload.width, upload.height)) return null;
       const entry = byTarget.get(texmodRawHash(bytes));
       return entry?.compressed && entry.width === upload.width && entry.height === upload.height
         ? { entry, mode: "direct" }
