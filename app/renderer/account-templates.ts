@@ -7,7 +7,16 @@
  */
 import { exportEntries, templateFilesystem } from './template-store.js';
 
+let folderReady = false;
+
+/** The launch made the game's folder match the library; from here on the folder may be saved. */
+export function accountTemplatesReady(): void {
+  folderReady = true;
+}
+
+/** Saves nothing before `accountTemplatesReady`: a folder still being filled would replace the library. */
 export async function saveAccountTemplates(): Promise<void> {
+  if (!folderReady) return;
   const fs = templateFilesystem();
   if (fs) await window.gwNative.profileTemplates.saveTemplates(exportEntries(fs));
 }

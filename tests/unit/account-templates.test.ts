@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { createTemplateAutosave } from "../../app/renderer/account-templates.js";
+import { accountTemplatesReady, createTemplateAutosave, saveAccountTemplates } from "../../app/renderer/account-templates.js";
+import { SKILLS_DIR, fakeFilesystem } from "./template-filesystem-fixture.js";
 
 const settle = async () => {
   for (let turn = 0; turn < 5; turn += 1) await Promise.resolve();
@@ -34,4 +35,21 @@ test("saves once per burst, again for a change during a save, and after a failur
   t.mock.timers.tick(1_000);
   assert.equal(finish.length, 2);
   assert.deepEqual(failures, [error]);
+});
+
+test("a window that closes while the folder is still being filled saves no templates", async (t) => {
+  const saved: unknown[] = [];
+  Object.assign(globalThis, {
+    FS: fakeFilesystem({ [`${SKILLS_DIR}/Old.txt`]: "OQCiUyo8AkVwR4KMMGAAAEAA" }),
+    window: { gwNative: { profileTemplates: { saveTemplates: async (entries: unknown) => { saved.push(entries); } } } },
+  });
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, "FS");
+    Reflect.deleteProperty(globalThis, "window");
+  });
+  await saveAccountTemplates();
+  assert.deepEqual(saved, []);
+  accountTemplatesReady();
+  await saveAccountTemplates();
+  assert.deepEqual(saved, [[{ path: "Skills/Old.txt", contents: "OQCiUyo8AkVwR4KMMGAAAEAA" }]]);
 });

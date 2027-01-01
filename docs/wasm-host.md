@@ -108,6 +108,11 @@ The initialization performs these steps:
 Startup stops if restore or initial persistence fails. The app must not continue
 with temporary memory while telling the player that files are persistent.
 
+An IDBFS save deletes every stored file that the folder in memory lacks. Until
+step 2 succeeds, `filesystem.ts` therefore answers each save without running it,
+and holds back IDBFS's own automatic saves. Closing a window that still loads,
+or whose restore failed, must not touch the stored files.
+
 The host normalizes Windows path separators at the Emscripten file-operation
 boundary. Paths must remain relative and must not contain traversal.
 

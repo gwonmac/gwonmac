@@ -20,6 +20,7 @@ function fixture(options: {
   templatesChanged?: () => void;
 } = {}) {
   const calls: string[] = [];
+  const IDBFS = { queuePersist() { calls.push("autosave"); } };
   const failures: unknown[] = [];
   const fileSystem = {
     lookupPath(value: string) {
@@ -85,7 +86,7 @@ function fixture(options: {
   };
   const realSetTimeout = globalThis.setTimeout;
   const realClearTimeout = globalThis.clearTimeout;
-  Object.assign(globalThis, { FS: fileSystem, IDBFS: {} });
+  Object.assign(globalThis, { FS: fileSystem, IDBFS });
   if (options.syncNever) {
     Object.assign(globalThis, {
       setTimeout: (callback: () => void) => {
@@ -122,7 +123,7 @@ function fixture(options: {
     Reflect.deleteProperty(globalThis, "FS");
     Reflect.deleteProperty(globalThis, "IDBFS");
   }
-  return { calls, failures, fileSystem };
+  return { calls, failures, fileSystem, IDBFS };
 }
 
 test("mounts, restores, prepares, and persists the game filesystem before main", () => {
@@ -207,6 +208,21 @@ test("blocks game startup and reports an IndexedDB restore failure", () => {
     result.calls.includes("remove:gw-persistent-filesystem"),
     false,
   );
+});
+
+test("saves nothing over the stored files until they are back in the folder", () => {
+  const save = ({ calls, fileSystem, IDBFS }: ReturnType<typeof fixture>) => {
+    calls.length = 0;
+    let answered = false;
+    fileSystem.syncfs(false, (error) => { answered = error === undefined; });
+    IDBFS.queuePersist();
+    assert.ok(answered, "the closing window gets its answer");
+    return calls;
+  };
+  // Closed after the restore failed, and while it still runs.
+  assert.deepEqual(save(fixture({ restoreError: new Error("restore failed") })), []);
+  assert.deepEqual(save(fixture({ syncNever: true })), []);
+  assert.deepEqual(save(fixture()), ["sync:false", "autosave"]);
 });
 
 test("blocks game startup when the directory invariant cannot be persisted", () => {

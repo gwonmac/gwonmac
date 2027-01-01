@@ -58,7 +58,7 @@ export type EmscriptenModule = {
 // the two properties the runtime adds, rather than widened to `any`.
 type EmscriptenRuntime = typeof globalThis & {
   FS: EmscriptenFileSystem;
-  IDBFS: unknown;
+  IDBFS: { queuePersist?(mount: unknown): void };
 };
 
 export const installGameFilesystem = ({
@@ -93,6 +93,21 @@ export const installGameFilesystem = ({
       log('persistent filesystem ready');
       module.removeRunDependency(DEPENDENCY);
     };
+    // A save makes the stored files match the folder in memory, so it deletes every stored file
+    // the folder lacks. Until the stored files are back in the folder, and for good when reading
+    // them failed, that is all of them: closing the window then must not save. The client cannot
+    // have written anything yet, so the answer is that nothing is left to save.
+    const syncfs = fs.syncfs;
+    const queuePersist = idbfs.queuePersist;
+    fs.syncfs = (populate, callback) => {
+      if (populate) syncfs.call(fs, populate, callback);
+      else callback();
+    };
+    idbfs.queuePersist = () => {};
+    const allowSaves = () => {
+      fs.syncfs = syncfs;
+      if (queuePersist) idbfs.queuePersist = queuePersist;
+    };
     const sync = (populate: boolean, callback: (error?: unknown) => void) => {
       const timer = setTimeout(
         () => callback(new Error('persistent filesystem sync timed out')),
@@ -114,6 +129,7 @@ export const installGameFilesystem = ({
           stop(restoreError);
           return;
         }
+        allowSaves();
         try {
           for (const directory of REQUIRED_DIRECTORIES) {
             fs.mkdirTree(directory);

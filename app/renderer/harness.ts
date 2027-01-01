@@ -1061,10 +1061,15 @@ function mountGameFilesystem() {
     log,
     async restoreTemplates(fs) {
       const { exportEntries, replaceTemplateProjection } = await import('./template-store.js');
-      const library = await native().profileTemplates.loadTemplates(exportEntries(fs));
+      const { TEMPLATE_CEILINGS } = await import('../shared/contracts.js');
+      const folder = exportEntries(fs);
+      // More than any library can hold: the folder is then the only copy, so it stays as it is.
+      if (folder.length > TEMPLATE_CEILINGS.entries) return;
+      const library = await native().profileTemplates.loadTemplates(folder);
+      const { accountTemplatesReady, createTemplateAutosave, saveAccountTemplates } = await import('./account-templates.js');
+      if (library) await replaceTemplateProjection(fs, library.entries);
+      accountTemplatesReady();
       if (!library) return;
-      await replaceTemplateProjection(fs, library.entries);
-      const { createTemplateAutosave, saveAccountTemplates } = await import('./account-templates.js');
       templatesChanged = createTemplateAutosave(saveAccountTemplates, (error) => {
         log('[err] account templates not saved:', error instanceof Error ? error.name : 'unknown error');
       });
