@@ -206,6 +206,42 @@ describe("native Travel host", () => {
     expect(host.notice.value?.message).not.toContain("has not started");
   });
 
+  // Wrong behavior: the player closes the game's prompt, later walks through a portal, and reads
+  // that Travel failed; after a Guild Hall trip Travel was also blocked for 30 s.
+  it("reports no failure when a trip the game never started is followed by another map", async () => {
+    vi.useFakeTimers();
+    const { host } = fixture();
+    const failed = vi.fn();
+    const walkToAnotherMap = () => {
+      host.updateGameState({ status: "waiting", reason: "loading" });
+      host.updateGameState(ready({ mapId: 58, hasGuildHall: true, explorable: true }));
+    };
+    host.updateGameState(ready({ hasGuildHall: true }));
+    await host.travel({ mapId: 449 }, failed);
+    await vi.advanceTimersByTimeAsync(3_000);
+    walkToAnotherMap();
+    expect(host.attempt.value).toEqual({ status: "idle" });
+    expect(host.notice.value).toBeNull();
+    expect(failed, "an invite that waits for this trip still hears that it is off").toHaveBeenCalledOnce();
+
+    await host.guildHall();
+    await vi.advanceTimersByTimeAsync(3_000);
+    walkToAnotherMap();
+    expect(host.attempt.value).toEqual({ status: "idle" });
+    expect(host.notice.value).toBeNull();
+  });
+
+  it("reports a Guild Hall trip that ends on another map at once", async () => {
+    vi.useFakeTimers();
+    const { host } = fixture();
+    host.updateGameState(ready({ hasGuildHall: true }));
+    await host.guildHall();
+    host.updateGameState({ status: "waiting", reason: "loading" });
+    host.updateGameState(ready({ mapId: 58, hasGuildHall: true }));
+    expect(host.attempt.value).toEqual({ status: "idle" });
+    expect(host.notice.value?.message).toContain("did not confirm Guild Hall travel");
+  });
+
   it("publishes immediate refusal and clears command feedback on disposal", async () => {
     const { host, command } = fixture();
     vi.mocked(command.travel).mockImplementationOnce(() => {
