@@ -215,6 +215,7 @@ let automaticCharacterReturn:
   | import('./automatic-character-return.js').AutomaticCharacterReturn
   | null = null;
 let loginStatus: import('./login-status.js').LoginStatus | null = null;
+let savingStatus: ReturnType<typeof import('./login-status.js').createSavingStatus> | null = null;
 let startHubPageParts: typeof import('../features/hub-page-parts.js').startHubPageParts;
 let stopHubPageParts = (): void => {};
 const diagnosticProfile = native().init.diagnosticProfile;
@@ -1071,10 +1072,12 @@ function mountGameFilesystem() {
       accountTemplatesReady();
       if (!library) return;
       templatesChanged = createTemplateAutosave(saveAccountTemplates, (error) => {
-        log('[err] account templates not saved:', error instanceof Error ? error.name : 'unknown error');
+        savingStatus?.('templates', error !== undefined);
+        if (error !== undefined) log('[err] account templates not saved:', error instanceof Error ? error.name : 'unknown error');
       });
     },
     templatesChanged: () => templatesChanged?.(),
+    savingFailed: (failing) => savingStatus?.('files', failing),
     failed(error) {
       window.gwDiagnostics?.event('filesystem.persistenceFailed', error);
       log(
@@ -1290,12 +1293,13 @@ function loadGlue(isProxyRouteLabel: (route: string) => boolean) {
   disposeFeatureFacts = native().features.onChange(applyFeatureFacts);
   const [
     { installAutomaticCharacterReturn },
-    { installLoginStatus },
+    { createSavingStatus, installLoginStatus },
   ] = await Promise.all([
     import('./automatic-character-return.js'),
     import('./login-status.js'),
   ]);
   loginStatus = installLoginStatus(document.getElementById('login-status'));
+  savingStatus = createSavingStatus(loginStatus.show);
   automaticCharacterReturn = installAutomaticCharacterReturn({
     claimIntent: () => native().app.claimRelogIntent(),
     input: () => inputHost,

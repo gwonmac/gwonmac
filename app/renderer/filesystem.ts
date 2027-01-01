@@ -8,6 +8,7 @@
 const MOUNT = 'app:';
 const DEPENDENCY = 'gw-persistent-filesystem';
 const SYNC_TIMEOUT_MS = 30_000;
+const SAVE_RETRY_MS = 30_000;
 // The two directories the game keeps build templates in. `template-store.ts`
 // reads and writes the same two; it cannot import them from here, because this
 // module is merged wholesale into the WASM host and may export only its
@@ -58,7 +59,10 @@ export type EmscriptenModule = {
 // the two properties the runtime adds, rather than widened to `any`.
 type EmscriptenRuntime = typeof globalThis & {
   FS: EmscriptenFileSystem;
-  IDBFS: { queuePersist?(mount: unknown): void };
+  IDBFS: {
+    queuePersist?(mount: unknown): void;
+    syncfs?(mount: unknown, populate: boolean, callback: (error?: unknown) => void): void;
+  };
 };
 
 export const installGameFilesystem = ({
@@ -67,6 +71,7 @@ export const installGameFilesystem = ({
   log,
   restoreTemplates,
   templatesChanged,
+  savingFailed,
 }: {
   module: EmscriptenModule;
   failed(error: unknown): void;
@@ -74,6 +79,8 @@ export const installGameFilesystem = ({
   restoreTemplates?(fs: EmscriptenFileSystem): Promise<void>;
   /** The game or this app wrote, renamed or deleted a template file. */
   templatesChanged?(): void;
+  /** Saves during play began to fail (true), or work again (false). */
+  savingFailed?(failing: boolean): void;
 }) => {
   module.preRun = () => {
     module.addRunDependency(DEPENDENCY);
@@ -90,6 +97,7 @@ export const installGameFilesystem = ({
     const ready = () => {
       if (finished) return;
       finished = true;
+      watchSaves();
       log('persistent filesystem ready');
       module.removeRunDependency(DEPENDENCY);
     };
@@ -107,6 +115,24 @@ export const installGameFilesystem = ({
     const allowSaves = () => {
       fs.syncfs = syncfs;
       if (queuePersist) idbfs.queuePersist = queuePersist;
+    };
+    // The client saves by itself after each file it writes, and IDBFS drops the error of such a
+    // save. Every save runs through here, so this hears it, and tries again until one works.
+    const watchSaves = () => {
+      const save = idbfs.syncfs;
+      if (!save) return;
+      let failing = false;
+      let retry: ReturnType<typeof setTimeout> | undefined;
+      idbfs.syncfs = (mount, populate, callback) =>
+        save.call(idbfs, mount, populate, (error) => {
+          clearTimeout(retry);
+          if (error) retry = setTimeout(() => fs.syncfs(false, () => {}), SAVE_RETRY_MS);
+          if (failing !== Boolean(error)) {
+            failing = Boolean(error);
+            savingFailed?.(failing);
+          }
+          callback(error);
+        });
     };
     const sync = (populate: boolean, callback: (error?: unknown) => void) => {
       const timer = setTimeout(

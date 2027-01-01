@@ -23,15 +23,16 @@ export async function saveAccountTemplates(): Promise<void> {
 
 /** Long enough to join the writes of one save in the game, short enough to beat a crash. */
 const AUTOSAVE_DELAY_MS = 500;
+const AUTOSAVE_RETRY_MS = 30_000;
 
 /**
  * Returns the function to call after each template change. Saves run one at a time, and a change
- * during a save starts another one. A failed save is reported and tried again at the next change
- * or when the window closes.
+ * during a save starts another one. `saved` hears how each save ended: with the error, or without
+ * one. A failed save is tried again after a while, at the next change, and when the window closes.
  */
 export function createTemplateAutosave(
   save: () => Promise<void>,
-  failed: (error: unknown) => void,
+  saved: (error?: unknown) => void,
 ): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let running = false;
@@ -44,8 +45,10 @@ export function createTemplateAutosave(
     running = true;
     try {
       await save();
+      saved();
     } catch (error) {
-      failed(error);
+      saved(error);
+      schedule(AUTOSAVE_RETRY_MS);
     } finally {
       running = false;
     }
@@ -54,9 +57,9 @@ export function createTemplateAutosave(
       schedule();
     }
   };
-  const schedule = () => {
+  const schedule = (delay = AUTOSAVE_DELAY_MS) => {
     clearTimeout(timer);
-    timer = setTimeout(() => void run(), AUTOSAVE_DELAY_MS);
+    timer = setTimeout(() => void run(), delay);
   };
-  return schedule;
+  return () => schedule();
 }

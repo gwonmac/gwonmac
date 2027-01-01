@@ -18,9 +18,14 @@ function fixture(options: {
   persistError?: unknown;
   syncNever?: boolean;
   templatesChanged?: () => void;
+  savingFailed?: (failing: boolean) => void;
+  save?: (callback: SyncCallback) => void;
 } = {}) {
   const calls: string[] = [];
-  const IDBFS = { queuePersist() { calls.push("autosave"); } };
+  const IDBFS = {
+    queuePersist() { calls.push("autosave"); },
+    syncfs(_mount: unknown, _populate: boolean, callback: SyncCallback) { options.save?.(callback); },
+  };
   const failures: unknown[] = [];
   const fileSystem = {
     lookupPath(value: string) {
@@ -100,6 +105,7 @@ function fixture(options: {
     installGameFilesystem({
       module,
       ...(options.templatesChanged ? { templatesChanged: options.templatesChanged } : {}),
+      ...(options.savingFailed ? { savingFailed: options.savingFailed } : {}),
       failed(error) {
         failures.push(error);
       },
@@ -243,4 +249,29 @@ test("blocks game startup when IndexedDB synchronization stalls", () => {
     result.calls.includes("remove:gw-persistent-filesystem"),
     false,
   );
+});
+
+test("a save that fails during play is told once, tried again, and told when it works", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const told: boolean[] = [];
+  let error: Error | undefined;
+  const { calls, IDBFS } = fixture({
+    savingFailed: (failing) => { told.push(failing); },
+    save: (callback) => callback(error),
+  });
+  const autosave = () => IDBFS.syncfs({}, false, () => undefined);
+  autosave();
+  assert.deepEqual(told, []);
+  error = new Error("QuotaExceededError");
+  autosave();
+  autosave();
+  assert.deepEqual(told, [true]);
+  calls.length = 0;
+  t.mock.timers.tick(30_000);
+  assert.deepEqual(calls, ["sync:false"], "one retry");
+  error = undefined;
+  autosave();
+  assert.deepEqual(told, [true, false]);
+  t.mock.timers.tick(60_000);
+  assert.deepEqual(calls, ["sync:false"]);
 });

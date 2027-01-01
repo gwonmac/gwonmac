@@ -18,7 +18,7 @@ test("saves once per burst, again for a change during a save, and after a failur
     () => new Promise<void>((resolve, reject) => {
       finish.push((error) => (error ? reject(error) : resolve()));
     }),
-    (error) => failures.push(error),
+    (error) => { if (error !== undefined) failures.push(error); },
   );
 
   changed();
@@ -35,6 +35,15 @@ test("saves once per burst, again for a change during a save, and after a failur
   t.mock.timers.tick(1_000);
   assert.equal(finish.length, 2);
   assert.deepEqual(failures, [error]);
+
+  finish[1]!(error);
+  await settle();
+  t.mock.timers.tick(30_000);
+  assert.equal(finish.length, 3, "a failed save is tried again without another change");
+  finish[2]!();
+  await settle();
+  t.mock.timers.tick(60_000);
+  assert.equal(finish.length, 3);
 });
 
 test("a window that closes while the folder is still being filled saves no templates", async (t) => {
