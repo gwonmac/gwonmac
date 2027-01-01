@@ -1,6 +1,6 @@
 /**
  * The client can suspend inside its own frame while it walks its draw list. These tests suspend
- * the real main-loop driver and check that no native HUD or Compass call lands in that gap, and
+ * the real main-loop driver and check that no native HUD, Compass or map call lands in that gap, and
  * that the withheld change still arrives once the frame ends. What the client does when the list
  * is emptied in the gap: tests/client-artifact/native-frame-draw-list.test.ts.
  */
@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createNativeCompassRangesLayer } from "../../app/features/cartography/renderer/native-compass-ranges-layer.js";
 import { createNativeCompassTerrainLayer } from "../../app/features/cartography/renderer/native-compass-terrain-layer.js";
+import { createNativeMapGraphicsLayer } from "../../app/features/cartography/renderer/native-map-graphics-layer.js";
 import { installClientExit, type ClientExitImports } from "../../app/renderer/client-exit.js";
 import { createNativeHudLayer } from "../../app/renderer/native-hud-layer.js";
 
@@ -74,6 +75,30 @@ test("a HUD label withdrawn during a suspended client frame is withdrawn when th
   assert.deepEqual(calls, ["reset"]);
 });
 
+test("map artwork changes only between client frames, and the next update publishes what was refused", async () => {
+  const calls: string[] = [];
+  const layer = createNativeMapGraphicsLayer({ memory: new WebAssembly.Memory({ initial: 4 }),
+    malloc: () => 1024, free: () => undefined,
+    gwonmac_mission_graphics_serial: new WebAssembly.Global({ value: "i32", mutable: true }, 1),
+    gwonmac_mission_graphics_hide: () => { calls.push("hide"); },
+    gwonmac_mission_graphics_publish: () => { calls.push("publish"); return 1; },
+  }, fakeDocument(), ["mission"]);
+  const atlas = canvas() as unknown as HTMLCanvasElement;
+  const image = (version: string) => layer.update("mission", { area: 7, continent: 0, images: [{ canvas: atlas, version }],
+    projection: { box: { left: 0, top: 0, width: 64, height: 64 }, clip: { kind: "rectangle" },
+      transform: { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 } } });
+  const quads = () => layer.updateQuads("mission", { area: 7, continent: 0, atlas: { canvas: atlas, version: "1" },
+    quads: Float32Array.of(0, 0, 1, 1, 0, 0, 1, 1), version: "1" });
+
+  const frame = suspendedFrame();
+  image("1"); quads(); layer.hide("mission"); image("2");
+  assert.deepEqual(calls, [], "no native call inside the client's frame");
+  await frame.finish();
+  assert.deepEqual(calls.splice(0), ["hide"], "the withdrawal arrives once");
+  image("2"); quads();
+  assert.deepEqual(calls, ["publish", "publish"]);
+});
+
 function compass(calls: string[]) {
   const memory = new WebAssembly.Memory({ initial: 300 });
   const global = (value = 0) => new WebAssembly.Global({ value: "f32", mutable: true }, value);
@@ -98,6 +123,7 @@ function compass(calls: string[]) {
   };
 }
 
+// Last: its aborted client never ends its frame, so nothing native runs after it.
 test("Compass artwork changes only between client frames, and an aborted client gets no more calls", async () => {
   const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
   Object.defineProperty(globalThis, "window", { configurable: true, value: new EventTarget() });

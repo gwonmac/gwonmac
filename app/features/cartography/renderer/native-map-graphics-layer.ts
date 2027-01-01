@@ -1,7 +1,10 @@
 /**
  * Composes map painters into bounded textures for native Mission and World Map.
  * These canvases stay detached; only each game's map draw event presents them.
+ * No native call runs inside a suspended client frame (client-frame.ts): a publish there would
+ * run the client's pending draws from our call, which must not wait for a file as the client can.
  */
+import { betweenClientFrames, clientFrameUnfinished } from "../../../renderer/client-frame.js";
 import { disposeCartographyResources } from "./cartography-lifecycle.js";
 import { NATIVE_PUBLISH_BUSY } from "../../../shared/native-publish.js";
 import { CARTOGRAPHY_MAP_GRAPHICS_SURFACES, NATIVE_MAP_GRAPHICS_HEADER_BYTES, NATIVE_MAP_GRAPHICS_MAGIC,
@@ -60,7 +63,7 @@ export function createNativeMapGraphicsLayer(exports: WebAssembly.Exports, docum
   let disposed = false;
   const withdraw = (surface: NativeMapGraphicsSurface) => {
     const target = surfaces.find((item) => item?.name === surface);
-    if (target) { target.waiting = null; target.hide(); target.version = ""; }
+    if (target) { target.waiting = null; betweenClientFrames(target, () => { target.hide(); }); target.version = ""; }
   };
   const reset = () => { for (const name of owned) withdraw(name); };
   const view = document.defaultView;
@@ -82,6 +85,8 @@ export function createNativeMapGraphicsLayer(exports: WebAssembly.Exports, docum
   const send = (target: Target, surface: NativeMapGraphicsSurface, key: string, magic: number, area: number, continent: number,
     count: number, floats: Float32Array, floatOffset: number, pixels: Uint8ClampedArray, width: number, height: number): boolean => {
     if (!(memory instanceof WebAssembly.Memory) || typeof malloc !== "function" || typeof free !== "function") { withdraw(surface); return false; }
+    // The client is suspended inside its own frame: the next update sends this again.
+    if (clientFrameUnfinished()) return true;
     const pixelsAt = magic === NATIVE_MAP_QUADS_MAGIC ? NATIVE_MAP_GRAPHICS_HEADER_BYTES + count * NATIVE_MAP_QUAD_BYTES : NATIVE_MAP_GRAPHICS_HEADER_BYTES;
     const bytes = pixelsAt + pixels.length;
     // The certified wasm32 allocator returns signed i32 bits, including addresses above 2 GiB.
