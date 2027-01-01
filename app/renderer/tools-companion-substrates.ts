@@ -104,6 +104,8 @@ function createObservation(capabilities: EnhancementCapabilities, program: Enhan
   const stateConsumers: ((state: CompanionSnapshot) => void)[] = [];
   const partyConsumers: ((party: ToolboxObservation) => void)[] = [];
   const observingParty = () => any(partyDemand) || program === "effect-observer";
+  /** One paused frame makes the observer hand over the current party record again. */
+  let reread = false;
 
   const prepared = {
     featureFlags:
@@ -124,7 +126,10 @@ function createObservation(capabilities: EnhancementCapabilities, program: Enhan
           },
         } : null,
         toolbox: foundation ? {
-          enabled: observingParty,
+          enabled: () => {
+            if (reread) { reread = false; return false; }
+            return observingParty();
+          },
           update: (next) => {
             party = next;
             for (const consumer of partyConsumers) consumer(next);
@@ -165,7 +170,13 @@ function createObservation(capabilities: EnhancementCapabilities, program: Enhan
     observeState,
     get state() { return state; },
     get party() { return party; },
-    setParty(next: ToolboxObservation | null) { party = next; },
+    setParty(next: ToolboxObservation) { party = next; },
+    /**
+     * Drops the party of the previous character or map and reads the record again. The kernel
+     * publishes a party only when it changes, and may have published this one before the play
+     * region named the new map, so waiting for the next change could leave it unknown for good.
+     */
+    rereadParty() { party = null; reread = true; },
     observingParty,
     observeStateWhen(demand: Demand) { stateDemand.push(demand); },
     observePartyWhen(demand: Demand) { partyDemand.push(demand); },

@@ -127,6 +127,13 @@ export function createTravelPalette(parent: HTMLElement, command: TravelCommand)
       }
       await app.travel(current.mapId, failed);
     },
+    async travelToOutpost(mapId: number) {
+      const reason = command.unavailable();
+      if (reason) throw new Error(reason);
+      await load();
+      if (!enabled || disposed || !app) throw new Error('Travel is unavailable');
+      await app.travel(mapId);
+    },
     /** Whether Travel can act now; the rows follow the command's reason. */
     setEnabled(next: boolean) {
       if (enabled === next) return;

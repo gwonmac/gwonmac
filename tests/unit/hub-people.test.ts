@@ -28,7 +28,7 @@ const ONE_SESSION = { available: true, subscribe: (listener: (session: { id: num
 /** A task on a page that still shows: its receipt is what closing the Hub shows. */
 const task: HubTask = { live: () => true, progress() {}, done(receipt) { if (receipt) currentReceipts.push(receipt); } };
 function withPeople(settings: Record<string, boolean>, run: (people: Harness) => void | Promise<void>, party: PartyInvite | null = null,
-  travel: TravelLink = { friendTripBlocked: () => null, toFriend: async () => {}, toggle: () => 'shown', showProgress: () => 'shown' }) {
+  travel: TravelLink = { friendTripBlocked: () => null, toFriend: async () => {}, toOutpost: async () => {}, toggle: () => 'shown', showProgress: () => 'shown' }) {
   const originalWindow = globalThis.window;
   const browserWindow = Object.assign(new EventTarget(), { gwToolsSettings: () => settings, gwFeatureFacts: () => provenFacts(settings) });
   Object.defineProperty(globalThis, 'window', { configurable: true, value: browserWindow });
@@ -222,7 +222,7 @@ test('Invite points to Travel and invite only when that row is shown and can sta
     assert.equal(page().find(row => row.id === 'person:travel-invite')!.unavailable, 'Travel is busy');
     assert.equal(inviteReason(page), elsewhere, 'an unavailable Travel is never pointed to');
     assert.equal(source.search('invite Mo Kaiser')[0]!.unavailable, elsewhere);
-  }, lionsArchInvite(), { friendTripBlocked: () => 'Travel is busy', toFriend: async () => {}, toggle: () => 'shown', showProgress: () => 'shown' });
+  }, lionsArchInvite(), { friendTripBlocked: () => 'Travel is busy', toFriend: async () => {}, toOutpost: async () => {}, toggle: () => 'shown', showProgress: () => 'shown' });
   await withPeople(ALL_TOOLS, ({ source, page, setFriends }) => {
     setFriends([{ key: 'f', character: 'Mo Kaiser', alias: 'Kai Account', status: 'online', mapId: 188 }]);
     void source.search('mo kaiser')[0]!.run(task);

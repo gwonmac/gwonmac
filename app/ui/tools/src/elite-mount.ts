@@ -36,13 +36,13 @@ export function mountEliteSkills(target: HTMLElement, options: {
     ref: component, view: view.value, catalogue, catalogueVersion: catalogueVersion.value,
     catalogueProblem: catalogueProblem.value, trackingHost: options.tracking,
     openWiki: options.openWiki, reloadSkills: () => { void loadSkills(); },
-    onOpenChange: options.onOpenChange, present: options.present, setMissionMarkers: options.setMissionMarkers,
+    onOpenChange: options.onOpenChange, present: options.present, travel: options.travel,
   }) });
   app.mount(target);
   void loadSkills();
   return { update: (next) => { view.value = next; },
     pointer: (hit) => component.value?.pointer(hit), activate: (hit) => component.value?.activate(hit),
-    find: (id) => component.value?.find(id), close: () => component.value?.close(),
+    find: (id) => component.value?.find(id), back: () => component.value?.back(), close: () => component.value?.close(),
     dispose: () => { disposed = true; app.unmount(); },
   };
 }

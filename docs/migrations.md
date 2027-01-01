@@ -97,9 +97,12 @@ These are permanent readers, not migrations. Keep them.
   (`app/shared/travel-map-id.ts`).
 - The settings parser reads the legacy `teamManagement` shape into
   `buildLibrary`. `AppSettings` must stay free of `teamManagement`.
-- The elite tracking reader accepts the retired per-character `missionMap`
-  switch, which moved to the `eliteMissionMapMarkers` setting, and drops it
-  on the next save (`parseEliteTracking` in `app/shared/elite-skills.ts`).
+- The elite tracking reader accepts the Hunt list files of released apps
+  (`parseEliteTracking` in `app/shared/elite-skills.ts`): one `activeLocation`
+  becomes a chosen boss, and the retired `missionMap` switch and the old search,
+  region, focus and panel height are dropped on the next save.
+- `eliteMissionMapMarkers` was "saved", "all" or "off". It reads the first two
+  as on and "off" as off (`app/features/elite-skills/feature.ts`).
 - Feature switches keep the keys released apps store (`whispersEnabled`,
   `travelPalette`, `skillCooldownOverlayEnabled`, …): each manifest marks its
   switch with `featureSwitch`, so no key was converted and nothing needs a

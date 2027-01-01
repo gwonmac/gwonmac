@@ -100,7 +100,7 @@ function start(t: test.TestContext, part: ToolsCompanionPart, id: FeatureId, { w
   Object.assign(browserWindow, { gwFeatureFacts: () => facts });
   if (ownWindow) globals.window = browserWindow;
   const stopLink = provideLink("travel", {
-    friendTripBlocked: () => "unavailable", toFriend: () => "unavailable", toggle: () => "unavailable",
+    friendTripBlocked: () => "unavailable", toFriend: () => "unavailable", toOutpost: () => "unavailable", toggle: () => "unavailable",
     showProgress: (state) => { trips.push(state); return "shown"; },
   });
   t.after(() => { stopLink(); if (ownWindow) Reflect.deleteProperty(globals, "window"); });

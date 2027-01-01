@@ -228,10 +228,8 @@ const WORKSPACE = {
   ],
   deletingProfileIds: [],
 };
-const ELITE_VIEW = {
-  search: "", professions: { kind: "all" }, region: "", learned: "missing", mode: "browse", worldMap: true,
-  panelOpen: false, panelHeightRatio: 0.8, focusedSkill: null,
-};
+/** The view both fixtures load to: released defaults showed every class, which was never a choice. */
+const ELITE_VIEW = { professions: { kind: "mine" }, learned: "missing", mode: "browse", panelOpen: false };
 const LAUNCHER_DEFAULTS = {
   formatVersion: 1, installationKind: "fresh", setupVersion: 0, migrationNoticeDismissed: true, preferencesResetPending: false,
   selectedProfileIds: [],
@@ -245,7 +243,7 @@ const ROWS: readonly Row[] = [
     variant: "defaults", file: "settings.json", loader: "loadSettings", partial: true, absent: DROPPED_SETTINGS,
     guards: "every default-valued setting passes its validator (a narrowed enum or range would reset it)",
     expect: EVERY_STORED_SETTING,
-  }),
+  }).map((row) => row.tag === NEW ? { ...row, migrated: { eliteMissionMapMarkers: true } } : row),
   ...each(BOTH, {
     variant: "custom", file: "settings.json", loader: "loadSettings", partial: true, absent: DROPPED_SETTINGS,
     guards: "every stored setting keeps its value: a narrowed reader, or a rename without an alias, would lose it",
@@ -254,7 +252,9 @@ const ROWS: readonly Row[] = [
     ...row,
     // 2026.11 stored Maps off over a grid and ranges that were on: the player saw no map layer,
     // so all four map Features load off.
-    migrated: { cartographyGridEnabled: false, cartographyRouteEnabled: false, compassRangeIndicatorsEnabled: false, eliteSkillsEnabled: false },
+    migrated: { cartographyGridEnabled: false, cartographyRouteEnabled: false, compassRangeIndicatorsEnabled: false, eliteSkillsEnabled: false,
+      // The marker modes "saved" and "all" became on.
+      eliteMissionMapMarkers: true },
   } : row),
   ...each(BOTH, {
     variant: "defaults", file: "settings.json", loader: "featuresOn(loadSettings)",
@@ -405,12 +405,12 @@ const ROWS: readonly Row[] = [
   { tag: NEW, variant: "custom", file: "launcher-window-state.json", loader: "loadWindowState", guards: "a maximized launcher placement keeps its mode", expect: placement(200, 960, 640) },
   {
     tag: NEW, variant: "defaults", file: "elite-tracking.json", loader: "EliteTrackingStore.get",
-    guards: "a character with no tracked skills keeps the default view", expect: { [CHARACTER_A]: { skills: [], activeLocation: null, view: ELITE_VIEW } },
+    guards: "a character with no tracked skills keeps the default view", expect: { [CHARACTER_A]: { skills: [], bosses: [], view: ELITE_VIEW } },
   },
   {
     tag: NEW, variant: "custom", file: "elite-tracking.json", loader: "EliteTrackingStore.get",
     guards: "tracked elite skills and the chosen capture location survive",
-    expect: { [CHARACTER_A]: { skills: [237, 1465], activeLocation: "bf158b4a20ab0f6b", view: ELITE_VIEW } },
+    expect: { [CHARACTER_A]: { skills: [237, 1465], bosses: ["bf158b4a20ab0f6b"], view: ELITE_VIEW } },
   },
   {
     tag: NEW, variant: "custom", file: "cartography-map-knowledge.json", loader: "CartographyMapKnowledgeStore.get",

@@ -1,146 +1,112 @@
 /* Elite Skills uses shared materials; this file owns map and planner layout. */
 .elite-skills-root { position: fixed; inset: 0; z-index: 4; pointer-events: none; color: var(--ui-text); font: var(--ui-font-size) / var(--ui-line-height) var(--ui-font); }
 .elite-skills-root *, .elite-skills-root *::before, .elite-skills-root *::after { box-sizing: border-box; }
-.elite-skills-root svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.elite-skills-root .elite-panel, .elite-skills-root .elite-map-summary { position: fixed; top: 16px; right: 16px; pointer-events: auto; }
-.elite-summary-problem { padding-inline: var(--ui-space-2); color: var(--ui-accent); font-weight: bold; }
-.elite-panel { display: flex; flex-direction: column; width: min(372px, calc(100vw - 24px)); height: 80dvh; max-height: calc(100dvh - 32px); background: var(--ui-panel-solid); overflow: hidden; }
-.elite-panel .ui-panel-head { position: sticky; top: 0; z-index: 3; background-color: var(--ui-panel-fill); display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; }
-.elite-panel-content { min-height: min(120px, 20dvh); overflow-y: auto; flex: 1 1 0px; }
-.elite-panel h2 { margin: 0; color: var(--ui-text-bright); font-size: var(--ui-font-size-lg); }
-.elite-search-controls { border: 0; margin: 0; min-width: 0; display: grid; gap: var(--ui-space-2); padding: var(--ui-space-3); }
-.elite-field-label { color: var(--ui-text-muted); font-size: var(--ui-font-size-sm); }
-.elite-results-heading { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 var(--ui-space-4) var(--ui-space-2); color: var(--ui-text-muted); font-size: var(--ui-font-size-sm); }
-.elite-results { padding: 0 var(--ui-space-2) var(--ui-space-2); }
-.elite-result { border-bottom: 1px solid var(--ui-line); }
-.elite-result-main { display: flex; flex: 1; gap: var(--ui-space-3); padding: var(--ui-space-2); align-items: center; min-width: 0; text-align: left; color: var(--ui-text); background: transparent; border: 0; border-radius: var(--ui-radius-sm); font: inherit; cursor: pointer; }
-.elite-result-main:hover { background: var(--ui-hover); }
-.elite-result-label { display: grid; gap: 2px; min-width: 0; }
-.elite-result-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px var(--ui-space-2); min-width: 0; }
-.elite-result-main strong { color: var(--ui-text-bright); overflow-wrap: anywhere; }
-.elite-result-main small { color: var(--ui-text-muted); font-size: var(--ui-font-size-sm); }
-.elite-skill-icon { width: 38px; height: 38px; flex: 0 0 38px; }
-.elite-skill-icon img { width: 100%; height: 100%; object-fit: cover; }
-.elite-track-button { width: 40px; min-height: 40px; padding: 8px; flex-shrink: 0; background: transparent; border: 1px solid transparent; box-shadow: none; }
-.elite-track-button:hover { background: var(--ui-hover); border-color: var(--ui-line); }
-.elite-track-button[aria-pressed="true"] svg { fill: var(--ui-accent); }
-.elite-location-note { white-space: pre-line; font-family: var(--ui-font-reading); color: var(--ui-text); line-height: 1.5; }
-.elite-support { font-size: var(--ui-font-size-sm); color: var(--ui-text-muted); margin: 0; }
-.elite-panel-footer p { margin: 0; font-size: var(--ui-font-size-sm); color: var(--ui-text-muted); }
-.elite-message { padding: var(--ui-space-3) var(--ui-space-4); background: var(--ui-well-fill); font-size: var(--ui-font-size-sm); }
+.elite-skills-root button:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 1px; }
+.elite-skills-root strong { font-weight: normal; }
+.elite-skills-root small { font-size: var(--ui-font-size-sm); }
+.elite-open { position: fixed; pointer-events: auto; }
+.elite-panel { position: fixed; display: flex; flex-direction: column; width: min(348px, calc(100vw - 24px)); overflow: hidden; pointer-events: auto; background: var(--ui-panel-solid); }
+.elite-head { display: flex; align-items: center; gap: var(--ui-space-2); flex: none; min-height: 44px; padding: 6px 8px 4px 14px; }
+.elite-head h2 { margin: 0; }
+.elite-count { color: var(--ui-text-muted); font-size: var(--ui-font-size-sm); }
+.elite-head .ui-window-close { margin-left: auto; }
+.elite-lists { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.elite-tabs { flex: none; width: auto !important; margin: 2px 12px 10px; }
+.elite-tools { position: relative; display: grid; flex: none; gap: var(--ui-space-2); padding: 0 12px 10px; border-bottom: 1px solid var(--ui-line); }
+.elite-filter-line { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-2); }
+.elite-filter-line .ui-segment button { padding-inline: 8px; font-size: var(--ui-font-size-sm); }
+.elite-support { margin: 0; color: var(--ui-text-muted); font-size: var(--ui-font-size-sm); line-height: 1.4; }
+.elite-message { flex: none; margin: 0; padding: var(--ui-space-2) 14px; background: var(--ui-well-fill); font-size: var(--ui-font-size-sm); }
 .elite-message p { margin: 0 0 var(--ui-space-2); }
 .elite-message .ui-link { margin-left: var(--ui-space-2); }
-.elite-save-state { margin: 0; padding: 0 var(--ui-space-4); font-size: var(--ui-font-size-sm); }
-.elite-preview { position: fixed; display: flex; width: min(320px, calc(100vw - 16px)); max-height: min(480px, calc(100dvh - 16px)); overflow: hidden; pointer-events: auto; background: var(--ui-panel-fill); z-index: 2; }
-.elite-preview:has(.elite-preview-actions) { flex-direction: column; }
-.elite-preview-actions { display: flex; align-items: center; gap: var(--ui-space-2); padding: var(--ui-space-2) var(--ui-space-3); border-bottom: 1px solid var(--ui-line); }
-.elite-preview-actions .ui-button { min-height: 30px; font-size: var(--ui-font-size-sm); }
-.elite-preview-actions .ui-link { font-size: var(--ui-font-size-sm); }
-.elite-preview-close { margin-left: auto; display: grid; place-items: center; width: 30px; padding: 0; }
-.elite-preview-close svg { width: 14px; height: 14px; stroke: currentColor; stroke-width: 2; fill: none; }
-.elite-preview-content { min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: var(--ui-space-4); flex: 1; }
-.elite-nearby { margin-bottom: var(--ui-space-3); padding-bottom: var(--ui-space-2); border-bottom: 1px solid var(--ui-line); }
-.elite-nearby-choices { display: flex; flex-wrap: wrap; gap: 2px; margin-top: var(--ui-space-1); }
-.elite-nearby-choice { display: grid; place-items: center; width: 40px; height: 40px; padding: 3px; background: transparent; border: 1px solid transparent; border-radius: var(--ui-radius-sm); color: var(--ui-text-bright); cursor: pointer; }
-.elite-nearby-choice img { width: 32px; height: 32px; border-radius: 1px; }
-.elite-nearby-choice[data-previewed], .elite-nearby-choice:hover { border-color: var(--ui-focus); background: var(--ui-hover); }
-.elite-preview-content > p { margin-bottom: 0; font-size: var(--ui-font-size-sm); color: var(--ui-text-muted); }
-.elite-preview .inspector-identity { display: grid; }
-.elite-skills-root button:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
-@media (max-width: 650px) { .elite-panel { right: 12px !important; } }
-@media (max-height: 600px) { .elite-search-controls { gap: var(--ui-space-2); padding: var(--ui-space-2) var(--ui-space-3); } }
+.elite-list { flex: 1; min-height: 0; overflow: hidden auto; padding-bottom: 10px; }
+.elite-list .ui-skeleton { width: 100%; }
 
+/* Classes */
+.elite-class-button { display: flex; align-items: center; gap: 4px; padding-inline: 8px; white-space: nowrap; }
+.elite-class-button img { width: 18px; height: 18px; }
+.elite-chevron { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.7; }
+.elite-class-list { position: absolute; z-index: 4; top: calc(100% - 6px); left: 12px; right: 12px; display: grid; gap: var(--ui-space-2); padding: var(--ui-space-2); background: var(--ui-panel-solid); }
+.elite-class-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 6px; }
+.elite-class-grid button { display: flex; align-items: center; gap: var(--ui-space-2); padding: 5px 8px; border: 1px solid transparent; border-radius: var(--ui-radius-sm); background: none; color: var(--ui-text-muted); font: inherit; cursor: pointer; }
+.elite-class-grid button:hover { background: var(--ui-hover); }
+.elite-class-grid button[aria-pressed="true"] { background: var(--ui-selection-fill); box-shadow: var(--ui-selection-shadow); color: var(--ui-selection-ink); }
+.elite-class-grid img { width: 22px; height: 22px; opacity: .5; }
+.elite-class-grid [aria-pressed="true"] img { opacity: 1; }
+.elite-class-quick { display: flex; justify-content: space-between; font-size: var(--ui-font-size-sm); }
 
-/* Enter gently; native map closure still removes the preview in the same render. */
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .elite-preview:not([data-keyboard]) { transition: opacity 125ms cubic-bezier(0.19, 1, 0.22, 1), transform 125ms cubic-bezier(0.19, 1, 0.22, 1); }
-  @starting-style {
-    .elite-preview:not([data-keyboard]) { opacity: 0; transform: translateY(3px); }
-  }
-}
-.elite-result-main:hover .elite-skill-icon, .elite-result-main:focus-visible .elite-skill-icon { outline: 1px solid var(--ui-focus); outline-offset: 2px; }
+/* Lists: continent, area, skill */
+.elite-continent { display: flex; align-items: baseline; gap: var(--ui-space-2); width: 100%; padding: 14px 14px 4px; border: 0; background: none; color: inherit; font: inherit; text-align: left; text-shadow: inherit; }
+.elite-continent strong { color: var(--ui-text-bright); font-size: var(--ui-font-size-lg); }
+.elite-continent small { flex: 1; color: var(--ui-text-muted); }
+button.elite-continent { margin-top: 12px; padding-block: 12px; border-top: 1px solid var(--ui-line); cursor: pointer; }
+button.elite-continent ~ button.elite-continent { margin-top: 0; }
+button.elite-continent:hover { background: var(--ui-hover); }
+.elite-area { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-2); min-height: 28px; padding: 9px 14px 1px; }
+.elite-area h3 { flex: 1; min-width: 0; margin: 0; overflow: hidden; color: var(--ui-accent-text); font-size: var(--ui-font-size); font-weight: normal; text-overflow: ellipsis; white-space: nowrap; }
+.elite-area h3 small { margin-left: 4px; color: var(--ui-text-muted); }
+.elite-area .ui-link { flex: 0 1 auto; max-width: 55%; overflow: hidden; border: 0; color: var(--ui-text-muted); font-size: var(--ui-font-size-sm); text-overflow: ellipsis; white-space: nowrap; }
+.elite-area .ui-link:hover { color: var(--ui-accent-text); }
+.elite-row { display: flex; align-items: center; margin: 0 6px; padding: 0 6px; border-radius: var(--ui-radius-sm); }
+.elite-row:hover { background: var(--ui-hover); }
+.elite-row-main { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; padding: 5px 2px; border: 0; background: none; color: inherit; font: inherit; text-align: left; text-shadow: inherit; cursor: pointer; }
+.elite-skill-icon { flex: none; width: 34px; height: 34px; }
+.elite-skill-icon img { width: 100%; height: 100%; object-fit: cover; }
+.elite-row[data-learned] .elite-skill-icon img { filter: grayscale(.7); opacity: .6; }
+.elite-row-text { min-width: 0; }
+.elite-row-text strong, .elite-row-text small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.elite-row-text strong { color: var(--ui-text-bright); }
+.elite-row-text small { color: var(--ui-text-muted); line-height: 1.3; }
+.elite-star { display: grid; flex: none; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: var(--ui-radius-sm); background: none; color: var(--ui-text-muted); cursor: pointer; }
+.elite-star svg, .elite-list-button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-linejoin: round; stroke-width: 1.8; }
+.elite-star:hover:not(:disabled) { color: var(--ui-text-bright); }
+.elite-star:disabled { cursor: default; opacity: .45; }
+.elite-star[aria-pressed="true"] { color: var(--ui-accent-text); }
+.elite-star[aria-pressed="true"] svg, .elite-list-button[aria-pressed="true"] svg { fill: currentColor; }
+.elite-learned { color: var(--ui-success); }
+.elite-caveat { color: var(--ui-warning); }
+.elite-stop[data-next] { margin: 10px 8px 6px; padding: 2px 0 10px; border-radius: var(--ui-radius); background: var(--ui-well-fill); box-shadow: inset 0 0 0 1px var(--ui-accent-line); }
+.elite-start { padding: 0 14px 4px; }
+.elite-go { display: block; width: calc(100% - 24px); margin: 8px 12px 0; }
 
-/* Results keep their context while one skill opens in place. */
-.elite-result-heading { display: flex; align-items: center; min-height: 58px; }
-.elite-result[data-expanded="true"] { background: var(--ui-hover); }
-.elite-inline-detail { padding: var(--ui-space-2) var(--ui-space-3) var(--ui-space-3); font-size: var(--ui-font-size-sm); }
-.elite-inline-detail .inspector-identity { display: none; }
-.elite-inline-detail h3 { margin: var(--ui-space-4) 0 var(--ui-space-1); }
-.elite-inline-detail .skill-description p { margin: 0; }
-.elite-inline-detail .skill-description { font-family: var(--ui-font-reading); line-height: 1.5; }
-.elite-inline-detail .elite-location:first-of-type { border-top: 0; }
-.elite-target-button { flex: 1; }
-.elite-target-button[aria-pressed="true"] { color: var(--ui-accent); }
-.elite-detail-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--ui-space-2); margin-top: var(--ui-space-3); }
-.elite-detail-links .ui-link { font-size: var(--ui-font-size-sm); }
+/* One skill */
+.elite-back { font-size: var(--ui-font-size); }
+.elite-detail { flex: 1; min-height: 0; overflow: hidden auto; padding: 4px 14px 16px; }
+.elite-detail > .elite-learned { margin: 0 0 var(--ui-space-2); font-size: var(--ui-font-size-sm); }
+.elite-detail .inspector-identity { display: grid; }
+.elite-detail .skill-rank { color: var(--ui-text-muted); }
+.elite-detail .skill-description { font-family: var(--ui-font-reading); line-height: 1.45; }
+.elite-detail .skill-description p { margin: 0; }
+.elite-detail .ui-section-heading { margin: 16px 0 4px; }
+.elite-boss { margin-top: 12px; padding: 10px 12px; border-radius: var(--ui-radius); background: var(--ui-well-fill); box-shadow: inset 0 0 0 1px var(--ui-accent-line); }
+.elite-boss strong { display: block; color: var(--ui-text-bright); font-size: var(--ui-font-size-lg); }
+.elite-boss p { margin: 2px 0; color: var(--ui-text-muted); font-size: var(--ui-font-size-sm); line-height: 1.4; }
+.elite-boss p.elite-caveat { color: var(--ui-warning); }
+.elite-note { white-space: pre-line; overflow-wrap: anywhere; }
+.elite-boss-actions { display: flex; flex-wrap: wrap; gap: var(--ui-space-2); margin-top: 10px; }
+.elite-boss-actions .ui-button { flex: 1; white-space: nowrap; }
+.elite-list-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.elite-wiki { margin: 8px 0 0; color: var(--ui-text-muted); font-size: var(--ui-font-size-sm); }
+.elite-place { display: block; width: 100%; padding: 6px 8px; border: 0; border-radius: var(--ui-radius-sm); background: none; color: inherit; font: inherit; text-align: left; text-shadow: inherit; cursor: pointer; }
+.elite-place:hover { background: var(--ui-hover); }
+.elite-place small { display: block; color: var(--ui-text-muted); line-height: 1.3; }
 
-
-/* Keep the resize target in flow, clear of map controls and result scrolling. */
-.elite-panel-resize { display: grid; place-items: center; flex: 0 0 18px; width: 100%; padding: 0; border: 0; background: transparent; color: var(--ui-text-muted); cursor: ns-resize; touch-action: none; }
-.elite-panel-resize span { width: 32px; height: 3px; border-radius: 2px; background: currentColor; }
-.elite-panel-resize:hover, .elite-panel-resize:focus-visible, .elite-panel[data-resizing] .elite-panel-resize { color: var(--ui-accent); background: var(--ui-hover); }
-.elite-panel[data-resizing] { user-select: none; }
-
-
-
-/* Closed World Map control: open the planner, and switch what the map shows. */
-.elite-map-summary { display: flex; align-items: center; gap: 4px; width: max-content; max-width: calc(100vw - 24px); padding: 4px; background: var(--ui-panel-fill); }
-.elite-map-trigger { display: grid; place-items: center; width: var(--ui-control-height); min-width: 0; padding: 0; }
-.elite-map-trigger svg { width: 12px; height: 12px; fill: var(--ui-warning); }
-.elite-view-bar { padding: 0 var(--ui-space-3) var(--ui-space-2); }
-.elite-view-switch small { font-variant-numeric: tabular-nums; }
-/* Filters: one control per filter. */
-.elite-profession-choices { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 3px; }
-.elite-profession { display: grid; place-items: center; height: 32px; padding: 0; border: 1px solid var(--ui-line); border-radius: var(--ui-radius-sm); background: transparent; cursor: pointer; }
-.elite-profession img { width: 22px; height: 22px; opacity: .45; }
-.elite-profession:hover { background: var(--ui-hover); }
-.elite-profession:hover img, .elite-profession[aria-pressed="true"] img { opacity: 1; }
-.elite-profession[aria-pressed="true"] { background: var(--ui-hover); border-color: var(--ui-accent); }
-.elite-filter-line { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-2); }
-.elite-quick-classes { color: var(--ui-text-muted); font-size: var(--ui-font-size-sm); white-space: nowrap; }
-.elite-search-controls .ui-select { width: 100%; }
-/* Rows and Hunt list sections. */
-.elite-tag { padding: 0 6px; border-radius: var(--ui-radius-pill); font-size: var(--ui-font-size-sm); background: var(--ui-well-fill); color: var(--ui-text-muted); }
-.elite-tag[data-kind="target"] { color: var(--ui-warning); }
-.elite-tag[data-kind="captured"] { color: var(--ui-success); }
-.elite-tag[data-kind="here"] { color: var(--ui-accent); }
-.elite-result[data-captured] .elite-skill-icon img { filter: grayscale(.5); opacity: .7; }
-.elite-section-title { margin: var(--ui-space-3) var(--ui-space-3) var(--ui-space-1); }
-.elite-clear-captured { margin: var(--ui-space-2) var(--ui-space-3); }
-/* Footer: target, then what the maps show. */
-.elite-current-target { display: grid; gap: 2px; font-size: var(--ui-font-size-sm); }
-.elite-current-target strong { color: var(--ui-warning); font-weight: normal; }
-.elite-current-target small { color: var(--ui-text-muted); }
-.elite-mission-markers { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-2); font-size: var(--ui-font-size-sm); color: var(--ui-text-muted); }
-/* Preview: where, then status, below the game-style skill description. */
-.elite-preview-where { display: grid; gap: 3px; margin-top: var(--ui-space-1); padding-top: var(--ui-space-2); border-top: 1px solid var(--ui-line); font-size: var(--ui-font-size-sm); }
-.elite-preview-where p { margin: 0; }
-.elite-preview-where strong { color: var(--ui-text-bright); font-weight: normal; }
-.elite-preview-status { color: var(--ui-text-muted); }
-.elite-preview-status [data-kind="target"] { color: var(--ui-warning); }
-.elite-preview-status [data-kind="captured"] { color: var(--ui-success); }
-.elite-preview-hint { margin: var(--ui-space-2) 0 0; color: var(--ui-text-muted); font-size: var(--ui-font-size-sm); opacity: .75; }
-.skill-details .skill-rank { color: var(--ui-text-muted); }
-.elite-panel .ui-panel-head .elite-classes { margin-right: auto; margin-left: var(--ui-space-2); padding: 1px 8px; border-radius: var(--ui-radius-pill); background: var(--ui-well-fill); color: var(--ui-text-muted); font-size: var(--ui-font-size-sm); }
-/* Filters scroll with the results, so short windows keep every control reachable. */
-.elite-filter-panel { border-bottom: 1px solid var(--ui-line); }
-.elite-quick-classes .ui-link { color: var(--ui-text-muted); }
-.elite-quick-classes .ui-link[aria-pressed="true"] { color: var(--ui-warning); text-decoration: none; }
-.elite-location { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--ui-space-2); padding: var(--ui-space-2) 0; border-top: 1px solid var(--ui-line); }
-.elite-location[data-active="true"] strong { color: var(--ui-warning); }
-.elite-location-text { display: grid; gap: 2px; min-width: 0; }
-.elite-location-text strong { color: var(--ui-text-bright); font-weight: normal; }
-.elite-location-text small { color: var(--ui-text-muted); font-size: var(--ui-font-size-sm); }
-.elite-location-text .elite-location-note { margin: 2px 0 0; font-size: var(--ui-font-size-sm); }
-.elite-location-text .ui-link { justify-self: start; font-size: var(--ui-font-size-sm); }
-.elite-location .elite-target-button { min-height: 28px; font-size: var(--ui-font-size-sm); }
-.elite-panel-footer { flex-shrink: 0; display: grid; gap: 6px; padding: var(--ui-space-2) var(--ui-space-3); border-top: 1px solid var(--ui-line); }
-.elite-preview { background: var(--ui-panel-solid); }
+/* On the map */
+.elite-tip { position: fixed; z-index: 5; max-width: 280px; padding: 8px 12px; background: var(--ui-panel-solid); }
+.elite-tip strong, .elite-tip small { display: block; }
+.elite-tip strong, .elite-legend strong { color: var(--ui-text-bright); }
+.elite-tip small:not(.elite-caveat) { color: var(--ui-text-muted); }
+.elite-legend { position: fixed; width: 244px; padding: 10px 12px; background: var(--ui-panel-fill); }
+.elite-legend h3 { margin: 0 0 4px; color: var(--ui-accent-text); font-size: var(--ui-font-size); font-weight: normal; }
+.elite-legend p { margin: 0; color: var(--ui-text-muted); font-size: var(--ui-font-size-sm); }
+.elite-legend-row { display: flex; align-items: center; gap: 10px; padding: 4px 0; }
+.elite-legend-row > span { min-width: 0; }
+.elite-legend-row img { flex: none; width: 28px; height: 28px; }
+.elite-legend-row i { color: var(--ui-accent-text); font-style: normal; }
+.elite-legend-row strong, .elite-legend-row small { display: block; line-height: 1.3; }
+.elite-legend-row small { color: var(--ui-text-muted); }
 /* Notices sit bottom-centre, clear of the planner and the map controls. */
-.elite-notice { position: fixed; left: 50%; bottom: 88px; transform: translateX(-50%); z-index: 3; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--ui-space-3);
-  max-width: min(460px, calc(100vw - 32px)); padding: var(--ui-space-2) var(--ui-space-3); pointer-events: auto; background: var(--ui-panel-solid); font-size: var(--ui-font-size-sm); }
-.elite-notice strong { grid-column: 1; color: var(--ui-text-bright); font-weight: normal; }
-.elite-notice[data-kind="captured"] strong { color: var(--ui-success); }
+.elite-notice { position: fixed; z-index: 3; bottom: 88px; left: 50%; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--ui-space-3); max-width: min(460px, calc(100vw - 32px)); padding: var(--ui-space-2) var(--ui-space-3); transform: translateX(-50%); pointer-events: auto; background: var(--ui-panel-solid); font-size: var(--ui-font-size-sm); }
+.elite-notice strong { color: var(--ui-success); }
 .elite-notice span { grid-column: 1; color: var(--ui-text-muted); }
-.elite-notice .elite-preview-close { grid-column: 2; grid-row: 1 / span 3; align-self: center; }
-.elite-notice.elite-notice-inline { position: static; transform: none; max-width: none; margin: 0 var(--ui-space-3) var(--ui-space-2); border: 1px solid var(--ui-line); border-radius: var(--ui-radius); }
+.elite-notice .ui-window-close { grid-area: 1 / 2 / span 2; align-self: center; }

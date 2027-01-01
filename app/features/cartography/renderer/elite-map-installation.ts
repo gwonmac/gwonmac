@@ -2,10 +2,13 @@
  * Owns Elite Skills against the certified Maps lifetime and existing input boundary.
  * It reads scalar map projections, draws the planner's markers inside the native
  * maps, and claims only marker presses on a map the game routes the pointer to.
- * It never sends map or gameplay commands.
+ * It sends no map or gameplay command; a trip goes through Travel's link.
  */
 import { isTravelCharacterKey } from "../../../shared/travel-history.js";
 import { featureRegionAllowsRequest } from "../../../shared/feature-contracts.js";
+import type { UnlockedOutpost } from "../../../shared/game-progress.js";
+import { featureLinks } from "../../../renderer/feature-links.js";
+import { yearRoundMapId } from "../../../shared/festival-towns.js";
 import type { ToolboxObservation } from "../../../shared/builds/live-party.js";
 import type { EliteMapHandle } from "../../../shared/elite-map.js";
 import type { CompanionPlayRegionState } from "../../../renderer/companion-play-region-snapshot.js";
@@ -22,7 +25,8 @@ import { EMPTY_ELITE_SCENE, type PlacedEliteMarker } from "../../../shared/elite
 import { installEliteMapPointer, type EliteMapPointerSurface } from "../../../shared/ui/elite-map-pointer.js";
 export function createEliteMapInstallation(options: {
   exports: WebAssembly.Exports;
-  state(): Readonly<{ region: CompanionPlayRegionState; observation: ToolboxObservation; onWorldMap: boolean }>;
+  state(): Readonly<{ region: CompanionPlayRegionState; observation: ToolboxObservation; onWorldMap: boolean;
+    outposts: readonly UnlockedOutpost[] | null }>;
 }) {
   let enabled = false;
   let disposed = false;
@@ -36,6 +40,10 @@ export function createEliteMapInstallation(options: {
   const mission = createMissionMapFrameReader(options.exports);
   const anchor = createWorldMapAnchorReader(options.exports);
   const world = createWorldMapFrameReader(options.exports);
+  const links = featureLinks("eliteSkills");
+  async function travel(mapId: number) {
+    if ((await links.travel?.toOutpost(mapId) ?? "unavailable") === "unavailable") throw new Error("Travel is unavailable here");
+  }
   async function mount() {
     if (pending || app || !enabled || disposed) return;
     pending = true;
@@ -50,7 +58,7 @@ export function createEliteMapInstallation(options: {
       const root = document.createElement("div");
       root.id = "elite-skills-host";
       document.body.append(root);
-      const surface = window.gwSurfaces.register({ root, priority: 4, dismiss: () => app?.close() });
+      const surface = window.gwSurfaces.register({ root, priority: 4, dismiss: () => app?.close(), escape: () => app?.back() });
       const input = createNonActivatingSurface(root, () => canvas);
       isolateFromGame(root);
       root.addEventListener("pointerdown", () => surface.raise(), true);
@@ -70,16 +78,17 @@ export function createEliteMapInstallation(options: {
         if (open && document.pointerLockElement) document.exitPointerLock();
         input.releaseKeyboard();
       }, present: (next) => { scene = next; },
-      setMissionMarkers: async (mode) => { await window.gwNative.settings.set({ eliteMissionMapMarkers: mode }); } });
+      travel });
       cleanup = remove;
       let lastView = "";
+      let lastOutposts: readonly UnlockedOutpost[] | null = null;
       let lastParty = "";
       let lastCharacter = "";
       let observed: ToolboxObservation = { status: "waiting" };
       let nextPartyPoll = 0;
       const render = () => {
         if (!app || !enabled || disposed) return;
-        const { region, observation, onWorldMap } = options.state();
+        const { region, observation, onWorldMap, outposts } = options.state();
         const ready = region.status === "ready" && featureRegionAllowsRequest("cartography", region.playRegion);
         const mapId = ready ? region.mapId : null;
         const now = performance.now();
@@ -103,14 +112,15 @@ export function createEliteMapInstallation(options: {
           mission: missionFrame, world: worldFrame, canvas: canvasBox });
         const after = context?.snapshot();
         const stable = before && after && before.sequence === after.sequence;
-        const next = { ...(stable ? surfaces : { world: null, mission: null }), mapId,
+        const next = { ...(stable ? surfaces : { world: null, mission: null }), mapId: mapId === null ? null : yearRoundMapId(mapId), inOutpost: ready && region.instanceType === 0,
           characterKey: ready && isTravelCharacterKey(region.characterKey) ? region.characterKey : null,
-          observation: observed, missionMarkers: window.gwToolsSettings().eliteMissionMapMarkers };
+          observation: observed, missionMarkers: window.gwToolsSettings().eliteMissionMapMarkers,
+          outposts: ready ? outposts : null, canTravel: links.travel !== null };
         // Native pan and zoom move the drawn markers every frame. Vue changes only
         // when a map opens, closes, moves its box, or its planner input changes.
         const signature = JSON.stringify([next.world?.box, next.world?.continent, next.mission?.box, Boolean(next.mission?.transform),
-          next.mapId, next.characterKey, lastParty, next.missionMarkers]);
-        if (signature !== lastView) { lastView = signature; app.update(next); }
+          next.mapId, next.inOutpost, next.characterKey, lastParty, next.missionMarkers, next.canTravel]);
+        if (signature !== lastView || next.outposts !== lastOutposts) { lastView = signature; lastOutposts = next.outposts; app.update(next); }
         const pixelRatio = canvas.width / Math.max(1, canvasBox.width);
         const placedWorld = graphics.update("world", next.world && worldFrame ? { area: worldFrame.generation, continent: worldFrame.continent,
           surface: next.world, markers: scene.world, pixelRatio, zoom: worldFrame.zoom } : null);

@@ -33,8 +33,8 @@ export function installEliteMapPointer(options: Readonly<{
       if (localX < 0 || localY < 0 || localX > surface.box.width || localY > surface.box.height) continue;
       const found = eliteMarkerAt(surface.placed, localX, localY);
       if (!found || !surface.ownsPointer()) continue;
-      return { surface: surface.name, locationIds: found.marker.locationIds, nearbyIds: found.nearbyIds,
-        x: surface.box.left + found.marker.x, y: surface.box.top + found.marker.y };
+      return { surface: surface.name, locationIds: found.locationIds,
+        x: surface.box.left + found.x, y: surface.box.top + found.y };
     }
     return null;
   };

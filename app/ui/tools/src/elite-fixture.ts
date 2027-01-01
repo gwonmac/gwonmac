@@ -5,11 +5,12 @@
  */
 import { ELITE_LOCATIONS } from "../../../shared/elite-locations";
 import { EMPTY_ELITE_TRACKING, changeEliteTracking, parseEliteTracking } from "../../../shared/elite-skills";
+import { travelDestination } from "../../../shared/travel-destinations";
 import { travelCharacterKey } from "../../../shared/travel-history";
 import { skillId } from "../../../shared/builds/library";
 import type { EliteMapSurface, EliteMapView } from "../../../shared/elite-map";
-import { EMPTY_ELITE_SCENE, eliteSpawnLinks, placeEliteMarkers, type EliteMapSurfaceName, type PlacedEliteMarker } from "../../../shared/elite-map-scene";
-import { ELITE_MISSION_MAP_MARKERS, type EliteMissionMapMarkers } from "../../../shared/elite-map-settings";
+import { EMPTY_ELITE_SCENE, eliteDots, placeEliteMarkers, type EliteMapSurfaceName, type PlacedEliteMarker } from "../../../shared/elite-map-scene";
+import type { UnlockedOutpost } from "../../../shared/game-progress";
 import { createEliteArtwork, paintEliteDot, paintEliteMarker } from "../../../shared/ui/elite-marker-paint";
 import { installEliteMapPointer, type EliteMapPointer, type EliteMapPointerSurface } from "../../../shared/ui/elite-map-pointer";
 import type { SkillPresentation } from "./skill-catalog";
@@ -36,9 +37,14 @@ export const ELITE_FIXTURE_SKILLS: readonly SkillPresentation[] = fixtureSkills.
 const characterA = travelCharacterKey("0123456789abcdef");
 const characterB = travelCharacterKey("fedcba9876543210");
 const location = ELITE_LOCATIONS.find((entry) => entry.boss === "Lissah the Packleader")!;
-export function eliteFixtureView(mission = false, otherCharacter = false, learned = false, secondary = 2,
-  missionMarkers: EliteMissionMapMarkers = "saved"): EliteMapView {
-  return { characterKey: otherCharacter ? characterB : characterA, mapId: location.mapId, missionMarkers,
+/** Real outposts at illustrative places, so the shortest walk can be seen and tested. */
+export const ELITE_FIXTURE_OUTPOSTS: readonly UnlockedOutpost[] = ([
+  [155, 0, 5350, 6350], [55, 0, 3750, 4800], [650, 0, 6120, 1900], [643, 0, 5660, 2480], [57, 0, 3430, 4560],
+  [194, 2, 3050, 900], [77, 2, 3550, 2950], [193, 2, 5000, 2400], [449, 4, 1450, 3250], [414, 4, 4450, 1550],
+] as const).map(([mapId, continent, x, y]) => ({ mapId, name: travelDestination(mapId)!.name, continent, x, y }));
+export function eliteFixtureView(mission = false, otherCharacter = false, learned = false, secondary = 2, missionMarkers = true): EliteMapView {
+  return { characterKey: otherCharacter ? characterB : characterA, mapId: location.mapId, inOutpost: false, missionMarkers,
+    outposts: ELITE_FIXTURE_OUTPOSTS, canTravel: true,
     observation: { status: "ready", partyObserved: true, party: { status: "ready", playRegion: "pve", rosterObserved: true, slotCount: 1,
       slots: [{ index: 0, occupied: true, hero: null, agentId: 10, level: 20, professions: [1, secondary], behaviour: null, skills: null, disabled: null, attributes: null }],
       characterSkills: { knownThrough: 5000, unlocked: learned ? [338] : [] } } },
@@ -55,7 +61,7 @@ export function mountEliteFixture(target: HTMLElement): void {
   controls.style.cssText = "position:fixed;left:24px;top:16px;display:flex;gap:8px;flex-wrap:wrap;z-index:5;right:24px";
   const label = document.createElement("strong"); label.textContent = "Elite Skills · offline map fixture"; controls.append(label);
   let mission = false, otherCharacter = false, learned = false, failSave = false, mapOpen = true, secondary = 2, crowded = false;
-  let missionMarkers: EliteMissionMapMarkers = "saved";
+  let missionMarkers = true, readable = true;
   let view: EliteMapView | null = eliteFixtureView(); let scene = EMPTY_ELITE_SCENE;
   let targets: EliteMapPointerSurface[] = [];
   let pointer: EliteMapPointer | null = null;
@@ -71,19 +77,12 @@ export function mountEliteFixture(target: HTMLElement): void {
     targets = [];
     for (const [name, surface] of surfaces) {
       if (!surface) continue;
-      const placed: readonly PlacedEliteMarker[] = placeEliteMarkers(scene[name], surface);
+      const placed: readonly PlacedEliteMarker[] = placeEliteMarkers(scene[name], surface, 1, name);
       const { a, d, e, f } = surface.transform;
       const screen = ([x, y]: readonly [number, number]) => [(surface.box.left + a * x + e) * ratio, (surface.box.top + d * y + f) * ratio] as const;
-      for (const link of eliteSpawnLinks(scene[name])) {
-        const [x0, y0] = screen(link.from); const [x1, y1] = screen(link.to); const length = Math.hypot(x1 - x0, y1 - y0);
-        const clear = 18 * ratio; const count = Math.floor((length - clear * 2) / (9 * ratio));
-        for (let index = 0; index < count; index += 1) {
-          const t = (clear + (index + 0.5) * ((length - clear * 2) / count)) / length;
-          paintEliteDot(context, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, 2.5 * ratio, link.hovered);
-        }
-      }
+      for (const dot of eliteDots(scene[name], a, d, 18)) paintEliteDot(context, ...screen([dot.x, dot.y]), 2.5 * ratio, dot.hovered);
       for (const item of placed) paintEliteMarker(context, { x: (surface.box.left + item.x) * ratio, y: (surface.box.top + item.y) * ratio,
-        size: item.size * ratio, marker: item.marker,
+        size: item.size * ratio, marker: item.marker, count: item.count,
         direction: item.outside ? Math.atan2(d * item.marker.mapY + f - item.y, a * item.marker.mapX + e - item.x) : null }, ratio, artwork);
       targets.push({ name, box: surface.box, placed, ownsPointer: () => true });
     }
@@ -91,12 +90,12 @@ export function mountEliteFixture(target: HTMLElement): void {
   }
   const fullCatalogue = new URLSearchParams(window.location.search).has("fullCatalogue");
   const skills = fullCatalogue ? [...new Set(ELITE_LOCATIONS.map(entry => entry.skillId))].map(id =>
-    ELITE_FIXTURE_SKILLS.find(skill => skill.id === id) ?? { ...ELITE_FIXTURE_SKILLS[0]!, id: skillId(id), name: `Fixture elite ${id}` }) : ELITE_FIXTURE_SKILLS;
+    ELITE_FIXTURE_SKILLS.find(skill => skill.id === id) ?? { ...ELITE_FIXTURE_SKILLS[id % ELITE_FIXTURE_SKILLS.length]!, id: skillId(id), name: `Fixture elite ${id}` }) : ELITE_FIXTURE_SKILLS;
   const app = mountEliteSkills(target, {
     initialView: eliteFixtureView(), loadSkills: async () => skills,
     onOpenChange: () => {},
     present: (next) => { scene = next; paint(); },
-    setMissionMarkers: (mode) => { missionMarkers = mode; update(); },
+    travel: async (mapId) => { label.textContent = `Travel to ${travelDestination(mapId)?.name}`; },
     openWiki: (entry, page) => { label.textContent = `Wiki action: ${page === "boss" ? entry.boss : entry.skillId}`; },
     tracking: {
       get: async ({ characterKey }) => {
@@ -113,7 +112,7 @@ export function mountEliteFixture(target: HTMLElement): void {
       },
     },
   });
-  const map = document.createElement("div");
+  const map = document.createElement("div"); map.className = "elite-fixture-map";
   map.style.cssText = "position:fixed;left:24px;top:88px;right:24px;bottom:72px;border:1px solid var(--ui-line);background:var(--ui-well-fill);padding:24px;color:var(--ui-text-muted);pointer-events:none";
   map.textContent = "Native map artwork appears here in game. This fixture verifies overlay placement and interaction.";
   document.body.prepend(map);
@@ -124,6 +123,7 @@ export function mountEliteFixture(target: HTMLElement): void {
     hover: (hit) => app.pointer(hit), activate: (hit) => app.activate(hit) });
   function update() {
     const original = eliteFixtureView(mission, otherCharacter, learned, secondary, missionMarkers);
+    if (!readable) Object.assign(original, { observation: { status: "waiting" } });
     const next = crowded && original.world ? { ...original, world: { ...original.world, transform: { a: 0.003, b: 0, c: 0, d: 0.003, e: 180, f: 180 } } } : original;
     view = mapOpen ? next : { ...next, world: null, mission: null };
     app.update(view); paint();
@@ -132,9 +132,8 @@ export function mountEliteFixture(target: HTMLElement): void {
     ["World / mission map", () => { mission = !mission; update(); }],
     ["Spread / overlap markers", () => { crowded = !crowded; update(); }],
     ["Close / open map", () => { mapOpen = !mapOpen; update(); }],
-    ["Next Mission Map marker mode", () => {
-      missionMarkers = ELITE_MISSION_MAP_MARKERS[(ELITE_MISSION_MAP_MARKERS.indexOf(missionMarkers) + 1) % ELITE_MISSION_MAP_MARKERS.length]!;
-      label.textContent = `Mission Map markers: ${missionMarkers}`; update(); }],
+    ["Mission Map markers on / off", () => { missionMarkers = !missionMarkers; update(); }],
+    ["Learned skills unreadable", () => { readable = !readable; update(); }],
     ["Change secondary profession", () => { secondary = secondary === 2 ? 3 : 2; update(); }],
     ["Switch character", () => { otherCharacter = !otherCharacter; update(); }],
     ["Learn / unlearn Eviscerate", () => { learned = !learned; update(); }],
@@ -146,7 +145,7 @@ export function mountEliteFixture(target: HTMLElement): void {
     const button = document.createElement("button"); button.className = "ui-button"; button.textContent = name; button.onclick = run; controls.append(button);
   }
   window.addEventListener("resize", update);
-  target.addEventListener("keydown", (event) => { if (event.key === "Escape") app.close(); });
+  target.addEventListener("keydown", (event) => { if (event.key === "Escape") app.back(); });
   document.body.append(controls);
   target.dataset.ready = "true";
 }

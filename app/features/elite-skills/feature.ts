@@ -1,11 +1,18 @@
-import { ELITE_MISSION_MAP_MARKER_LABELS, ELITE_MISSION_MAP_MARKERS } from "../../shared/elite-map-settings.js";
 import { setting } from "../../shared/settings/define.js";
 import { defineFeature, featureSwitch } from "../define.js";
 
-const MAP_LAYER = { hub: true, rendererWritable: true } as const;
+/** Released apps stored three marker modes here: Hunt list, all matches and off. */
+const missionMarkers = setting.boolean(true, {
+  hub: true,
+  rendererWritable: true,
+  tools: true,
+  label: "Mission Map markers",
+  help: "Show bosses in your area that still have an elite skill for you.",
+  keywords: "elite boss",
+});
 
 /**
- * The elite skill planner on the World Map and the Hunt list on the Mission Map. Its code lives
+ * The elite skill planner on the World Map and the bosses still needed on the Mission Map. Its code lives
  * with the map engine in app/features/cartography, whose game part provides this Feature's link.
  */
 export default defineFeature({
@@ -19,16 +26,11 @@ export default defineFeature({
   settings: {
     /** The Elite Skill Planner's switch. Released apps stored it as a Maps layer. */
     eliteSkillsEnabled: featureSwitch(true, { rendererWritable: true, tools: true, keywords: "elite capture hunt boss signet" }),
-    /** Capture locations that the Mission Map shows during play. */
-    eliteMissionMapMarkers: setting.enum(ELITE_MISSION_MAP_MARKERS, "saved", {
-      ...MAP_LAYER,
-      tools: true,
-      launcherError: "Mission Map markers are invalid",
-      label: "Mission Map markers",
-      help: "Which boss markers the Mission Map shows: your Hunt list, all planner matches, or none.",
-      keywords: "elite hunt",
-      choices: ELITE_MISSION_MAP_MARKER_LABELS,
-    }),
+    /** Whether the Mission Map shows the bosses this character still needs. */
+    eliteMissionMapMarkers: {
+      ...missionMarkers,
+      read: (value: unknown) => value === "saved" || value === "all" ? true : value === "off" ? false : missionMarkers.read(value),
+    },
   },
   region: "pve",
   uses: ["cartography"],
@@ -39,6 +41,8 @@ export default defineFeature({
   },
   /** The Build Library shows where an elite skill can be captured (app/features/cartography/shared/link.ts). */
   offers: ["findElite"],
+  /** A boss's nearest outpost is one click away. */
+  links: { travel: ["toOutpost"] },
   shots: [],
   parts: [],
 });
