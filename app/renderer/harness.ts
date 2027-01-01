@@ -115,8 +115,6 @@ type GwGameModule = {
 
   // Published by the generated glue, so absent until it has run.
   HEAPU8?: Uint8Array;
-  SDL2?: { audioContext?: AudioContext };
-  audioContext?: AudioContext;
   oskIsActive?: boolean;
   oskActiveInput?: EventTarget | null;
 };
@@ -572,6 +570,7 @@ let host: typeof import('./graphics.js') &
   typeof import('./wasm-memory-attribution.js') &
   typeof import('./gl-program-cache.js') &
   typeof import('./gl-texture-guard.js') &
+  typeof import('./audio-resume.js') &
   typeof import('./gl-shader-guard.js') &
   typeof import('./filesystem.js') &
   typeof import('./input.js') &
@@ -1158,20 +1157,11 @@ function loadGlue(isProxyRouteLabel: (route: string) => boolean) {
     return origOpen.call(this, method, url, ...rest);
   };
 
-  const resumeAudio = () => {
-    const ctx = Module.SDL2?.audioContext || Module.audioContext;
-    if (ctx && ctx.state === 'suspended') {
-      ctx.resume()
-        .then(() => log('audio: resumed'))
-        .catch(reportAudioFailure);
-    }
-  };
-  function reportAudioFailure(error: unknown) {
-    window.gwDiagnostics?.event('audio.resumeFailed', error);
-  }
-  for (const ev of ['pointerdown', 'keydown']) {
-    window.addEventListener(ev, resumeAudio, true);
-  }
+  host.installAudioResume({
+    window,
+    onFailure: (error) => window.gwDiagnostics?.event('audio.resumeFailed', error),
+    log,
+  });
 
   // The trace observes the input host and is switched on from the menu. It is
   // built here, before the host, because the host takes it once and never asks
@@ -1317,6 +1307,7 @@ function loadGlue(isProxyRouteLabel: (route: string) => boolean) {
       graphics,
       glProgramCache,
       glTextureGuard,
+      audioResume,
       glShaderGuard,
       filesystem,
       input,
@@ -1344,6 +1335,7 @@ function loadGlue(isProxyRouteLabel: (route: string) => boolean) {
       import('./graphics.js'),
       import('./gl-program-cache.js'),
       import('./gl-texture-guard.js'),
+      import('./audio-resume.js'),
       import('./gl-shader-guard.js'),
       import('./filesystem.js'),
       import('./input.js'),
@@ -1371,6 +1363,7 @@ function loadGlue(isProxyRouteLabel: (route: string) => boolean) {
       ...graphics,
       ...glProgramCache,
       ...glTextureGuard,
+      ...audioResume,
       ...glShaderGuard,
       ...filesystem,
       ...input,
