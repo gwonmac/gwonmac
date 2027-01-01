@@ -492,6 +492,8 @@ test.describe("renderer keyboard input", { tag: "@journey" }, () => {
         ["Comma", ";", ",", 188],
         ["Period", ":", ".", 190],
         ["Slash", "-", "/", 191],
+        ["NumpadMultiply", "*", "Multiply", 106],
+        ["NumpadDecimal", ",", "Decimal", 110],
       ] as const;
       for (const [code, layoutKey, , keyCode] of characterCases) {
         await sendKey("keyDown", code, layoutKey, keyCode);

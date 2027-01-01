@@ -10,6 +10,7 @@ import {
   isTextEntryKey,
   modifierOfCode,
 } from './held-keys.js';
+import { physicalKey } from './physical-key.js';
 
 // Canvases a held drag may wander from the one it started on. The client keeps
 // integrating mouse moves whose coordinates fall outside the canvas, so a drag
@@ -29,26 +30,6 @@ const MAX_POINTER_REGRABS = 4;
 // character portrait; a later hide belongs to something else, such as the
 // server accepting a salvage, and must not capture an item drag.
 const ROTATION_HIDE_WINDOW_MS = 250;
-
-// ArenaNet's web client identifies a binding by KeyboardEvent.key, which is a
-// character from the active keyboard layout. Give each main-block position a
-// unique stable US-layout character instead. `code` already is the browser's
-// physical identity; this map is only the vocabulary the client accepts for
-// non-alphanumeric ANSI positions. ISO/JIS extras and the numpad pass through:
-// the key-only client contract has no proven collision-free identity for them.
-const PHYSICAL_PUNCTUATION_KEYS: Readonly<Record<string, string>> = {
-  Backquote: '`',
-  Minus: '-',
-  Equal: '=',
-  BracketLeft: '[',
-  BracketRight: ']',
-  Backslash: '\\',
-  Semicolon: ';',
-  Quote: "'",
-  Comma: ',',
-  Period: '.',
-  Slash: '/',
-};
 
 // The modifier keys the client tracks, by the `KeyboardEvent.key` it reads.
 // It has no fourth: Command is not a Guild Wars modifier.
@@ -84,12 +65,6 @@ const tracedModifiers = (event: MouseEvent) => [
   ...(event.altKey ? ['alt' as const] : []),
   ...(event.metaKey ? ['cmd' as const] : []),
 ];
-
-const physicalKey = (code: string, fallback: string): string => {
-  if (/^Key[A-Z]$/.test(code)) return code.slice(3).toLowerCase();
-  if (/^Digit[0-9]$/.test(code)) return code.slice(5);
-  return PHYSICAL_PUNCTUATION_KEYS[code] ?? fallback;
-};
 
 /**
  * The same for a held mouse button. The coordinates and modifiers are updated

@@ -273,8 +273,10 @@ recycling so camera movement can continue. A left or middle drag takes the lock
 only when the client hides its cursor within 250 ms of the press, which it does
 to rotate a character preview; such a drag never recycles. The Maps route listens to right
 presses passively to set its target and never consumes them. The host normalizes supported
-physical keyboard positions before the official client receives them. Text
-fields still use the active macOS input source.
+physical keyboard positions before the official client receives them, and gives
+the numpad operators the names in the client's key table (`Add`, `Multiply`),
+because it reads the browser's `*` as numpad 8. Text fields still use the active
+macOS input source.
 
 Main claims Command-A/C/X/V/Z and Shift-Command-Z before the renderer can hold
 their base keys and runs the edit immediately. As with every app shortcut, a
