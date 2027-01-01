@@ -28,8 +28,8 @@ import {
   type DiagnosticLevel,
   type DiagnosticScalar,
   type DiagnosticSubsystem,
-  WASM_ABORT_STACK_FRAMES,
 } from "../../shared/diagnostics.js";
+import { WASM_ABORT_STACK_FRAMES } from "../../shared/wasm-abort.js";
 import { AppError, isErrorCode, type ErrorCode } from "../../shared/errors.js";
 import {
   formatReleaseVersion,

@@ -3,7 +3,8 @@
  * vocabulary, a non-text fingerprint and the client's function numbers out. This is the only shape allowed to
  * cross IPC — the abort message itself stays in this process.
  */
-import { WASM_ABORT_STACK_FRAMES, type WasmAbortReasonKind } from '../shared/diagnostics.js';
+import type { WasmAbortReasonKind } from '../shared/diagnostics.js';
+import { WASM_ABORT_STACK_FRAMES } from '../shared/wasm-abort.js';
 import { parseWasmStack } from './wasm-memory-attribution.js';
 
 /**

@@ -308,9 +308,6 @@ export type RelogSkipReason = (typeof RELOG_SKIP_REASONS)[number];
  * names a distinct native failure shape, so the export can say *what class* of
  * operation died without carrying text.
  */
-/** How many client functions one crash records. */
-export const WASM_ABORT_STACK_FRAMES = 24;
-
 export const WASM_ABORT_REASON_KINDS = [
   "assertion",
   "indirectCall",
