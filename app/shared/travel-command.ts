@@ -2,6 +2,7 @@
  * Complete host boundary for the one named travel action. It accepts a typed
  * destination request and exposes availability; no generic UI message crosses.
  */
+import { yearRoundMapId } from "./festival-towns.js";
 import type { TravelRequest } from "./travel.js";
 import {
   isTravelDestinationInContext,
@@ -20,6 +21,7 @@ export type TravelGameState =
   | Readonly<{ status: "waiting"; reason: TravelWaitingReason }>
   | Readonly<{
     status: "ready";
+    /** The town as Travel lists it: a festival town reads as the town it stands for. */
     mapId: number;
     travelContext: TravelContext;
     characterKey: TravelCharacterKey | null;
@@ -81,7 +83,7 @@ export function travelGameState(value: unknown): TravelGameState {
         : null;
       return Object.freeze({
         status: "ready",
-        mapId: Number(input.mapId),
+        mapId: yearRoundMapId(Number(input.mapId)),
         travelContext: input.travelContext,
         characterKey: isTravelCharacterKey(input.characterKey) ? input.characterKey : null,
         unlockedMapWords,

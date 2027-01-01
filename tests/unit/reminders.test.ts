@@ -76,8 +76,10 @@ test("an effect first seen already expired is not reported as run out", () => {
 test("alcohol warns about its estimate, re-arms after another drink, and ignores a cleared estimate", () => {
   assert.deepEqual(runAlcohol(drink(0, 3 * MINUTE), drink(2 * MINUTE, MINUTE), drink(2 * MINUTE + 59_000, 1_000), drink(3 * MINUTE, 0)),
     ["Alcohol wears off in about 1 minute.", "Alcohol has worn off."]);
-  assert.deepEqual(runAlcohol(drink(0, 50_000), drink(10_000, 3 * MINUTE), drink(130_000, MINUTE)),
+  assert.deepEqual(runAlcohol(drink(0, 2 * MINUTE), drink(MINUTE, MINUTE), drink(70_000, 3 * MINUTE), drink(190_000, MINUTE)),
     ["Alcohol wears off in about 1 minute.", "Alcohol wears off in about 1 minute."], "another drink re-arms the warning");
+  assert.deepEqual(runAlcohol(drink(0, MINUTE), drink(30_000, 30_000), drink(MINUTE, 0)), ["Alcohol has worn off."],
+    "a first drink of one minute does not warn while the player is still drinking");
   assert.deepEqual(runAlcohol(drink(0, 3 * MINUTE), drink(1_000, 0)), [], "a character change clears the estimate without a line");
 });
 
@@ -93,7 +95,7 @@ test("options pick groups and timing; lines read plainly", () => {
 });
 
 test("alcohol cleared during a loading screen does not report worn off", () => {
-  assert.deepEqual(runAlcohol(drink(0, 10_000), { status: "waiting" }, drink(20_000, 0)), ["Alcohol wears off in about 10 seconds."]);
+  assert.deepEqual(runAlcohol(drink(0, 10_000), { status: "waiting" }, drink(20_000, 0)), []);
   assert.deepEqual(runAlcohol(drink(0, 3 * MINUTE), { status: "waiting" }, drink(MINUTE, 2 * MINUTE), drink(3 * MINUTE, 0)),
     ["Alcohol has worn off."], "a gap followed by a live reading restores run-out reporting");
 });

@@ -220,17 +220,25 @@ describe("native Travel host", () => {
     expect(host.notice.value).toBeNull();
   });
 
-  it("always releases a loading attempt after interruption or its arrival deadline", async () => {
+  // Wrong behavior: a moment in which the new map cannot be read yet ends the trip with an error,
+  // and a party invite that waits for the arrival is withdrawn.
+  it("keeps a trip through an unreadable moment after loading and confirms the arrival", async () => {
     vi.useFakeTimers();
-    const interrupted = fixture().host;
-    await interrupted.travel({ mapId: 449 });
-    interrupted.updateGameState({ status: "waiting", reason: "loading" });
-    interrupted.updateGameState({ status: "waiting", reason: "game" });
-    expect(interrupted.attempt.value).toEqual({ status: "idle" });
-    expect(interrupted.notice.value?.message).toContain("interrupted");
-    interrupted.updateGameState(ready({ mapId: 449 }));
-    expect(interrupted.notice.value).toBeNull();
+    const { host } = fixture();
+    const failed = vi.fn();
+    await host.travel({ mapId: 449 }, failed);
+    host.updateGameState({ status: "waiting", reason: "loading" });
+    host.updateGameState({ status: "waiting", reason: "snapshot" });
+    host.updateGameState({ status: "waiting", reason: "game" });
+    expect(host.notice.value).toMatchObject({ level: "success" });
+    host.updateGameState(ready({ mapId: 449 }));
+    expect(host.attempt.value).toEqual({ status: "idle" });
+    expect(host.notice.value).toBeNull();
+    expect(failed).not.toHaveBeenCalled();
+  });
 
+  it("always releases a loading attempt after its arrival deadline", async () => {
+    vi.useFakeTimers();
     const expired = fixture().host;
     await expired.travel({ mapId: 449 });
     expired.updateGameState({ status: "waiting", reason: "loading" });

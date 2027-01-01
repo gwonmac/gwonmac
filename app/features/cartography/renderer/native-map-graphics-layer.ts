@@ -53,12 +53,14 @@ export function createNativeMapGraphicsLayer(exports: WebAssembly.Exports, docum
     const serial = exports[`gwonmac_${name}_graphics_serial`];
     if (typeof publish !== "function" || typeof hide !== "function" || !(serial instanceof WebAssembly.Global)) return null;
     return { name, publish, hide, serial, canvas: document.createElement("canvas"), version: "", nextSerial: 0,
-      atlas: null as Readonly<{ version: string; pixels: Uint8ClampedArray }> | null };
+      atlas: null as Readonly<{ version: string; pixels: Uint8ClampedArray }> | null,
+      /** Artwork the busy renderer has not taken yet: the next frame sends it again without reading it back. */
+      waiting: null as Readonly<{ version: string; pixels: Uint8ClampedArray }> | null };
   });
   let disposed = false;
   const withdraw = (surface: NativeMapGraphicsSurface) => {
     const target = surfaces.find((item) => item?.name === surface);
-    if (target) { target.hide(); target.version = ""; }
+    if (target) { target.waiting = null; target.hide(); target.version = ""; }
   };
   const reset = () => { for (const name of owned) withdraw(name); };
   const view = document.defaultView;
@@ -76,17 +78,17 @@ export function createNativeMapGraphicsLayer(exports: WebAssembly.Exports, docum
   };
   if (view && cartography) view.gwNativeMapGraphicsStats = stats;
   type Target = NonNullable<typeof surfaces[number]>;
-  /** Copies one payload into client memory, publishes it, and always releases the copy. */
+  /** Copies one payload into client memory, publishes it, and always releases the copy. True when the renderer was busy. */
   const send = (target: Target, surface: NativeMapGraphicsSurface, key: string, magic: number, area: number, continent: number,
-    count: number, floats: Float32Array, floatOffset: number, pixels: Uint8ClampedArray, width: number, height: number) => {
-    if (!(memory instanceof WebAssembly.Memory) || typeof malloc !== "function" || typeof free !== "function") { withdraw(surface); return; }
+    count: number, floats: Float32Array, floatOffset: number, pixels: Uint8ClampedArray, width: number, height: number): boolean => {
+    if (!(memory instanceof WebAssembly.Memory) || typeof malloc !== "function" || typeof free !== "function") { withdraw(surface); return false; }
     const pixelsAt = magic === NATIVE_MAP_QUADS_MAGIC ? NATIVE_MAP_GRAPHICS_HEADER_BYTES + count * NATIVE_MAP_QUAD_BYTES : NATIVE_MAP_GRAPHICS_HEADER_BYTES;
     const bytes = pixelsAt + pixels.length;
     // The certified wasm32 allocator returns signed i32 bits, including addresses above 2 GiB.
     const region = Number(malloc(bytes)) >>> 0;
     if (!Number.isSafeInteger(region) || region <= 0 || region % 4 !== 0 || region + bytes > memory.buffer.byteLength) {
       if (Number.isSafeInteger(region) && region > 0) free(region);
-      withdraw(surface); return;
+      withdraw(surface); return false;
     }
     try {
       target.nextSerial = target.nextSerial >= 0x7ffffffe ? 1 : target.nextSerial + 1;
@@ -94,15 +96,18 @@ export function createNativeMapGraphicsLayer(exports: WebAssembly.Exports, docum
       [magic, bytes, area, width, height, target.nextSerial, continent, count]
         .forEach((value, index) => header.setUint32(index * 4, value, true));
       floats.forEach((value, index) => header.setFloat32(floatOffset + index * 4, value, true));
-      const output = new Uint8Array(memory.buffer, region + pixelsAt, pixels.length);
-      for (let at = 0; at < pixels.length; at += 4) {
-        output[at] = pixels[at + 2]!; output[at + 1] = pixels[at + 1]!;
-        output[at + 2] = pixels[at]!; output[at + 3] = pixels[at + 3]!;
+      // RGBA to BGRA, one pixel per step: a full map holds four million, and this runs inside a frame.
+      const input = new Uint32Array(pixels.buffer, pixels.byteOffset, pixels.length / 4);
+      const output = new Uint32Array(memory.buffer, region + pixelsAt, input.length);
+      for (let at = 0; at < input.length; at += 1) {
+        const pixel = input[at]!;
+        output[at] = (pixel & 0xff00ff00) | ((pixel & 0xff) << 16) | ((pixel >>> 16) & 0xff);
       }
       const result = target.publish(region, bytes);
       // Busy: the native renderer still holds the texture. Keep it and retry.
       if (result === 1) target.version = key;
       else if (result !== NATIVE_PUBLISH_BUSY) withdraw(surface);
+      return result === NATIVE_PUBLISH_BUSY;
     } finally { free(region); }
   };
   return Object.freeze({
@@ -123,15 +128,19 @@ export function createNativeMapGraphicsLayer(exports: WebAssembly.Exports, docum
       const largestHeight = Math.max(...images.map(({canvas}) => canvas.height));
       const dimension = (size: number) => Math.min(NATIVE_MAP_GRAPHICS_MAX_SIZE, Math.max(64, 2 ** Math.ceil(Math.log2(size))));
       const width = dimension(largestWidth); const height = dimension(largestHeight);
-      if (target.canvas.width !== width) target.canvas.width = width;
-      if (target.canvas.height !== height) target.canvas.height = height;
-      // A scratch canvas that is only read back into the native texture.
-      const context = target.canvas.getContext("2d", {willReadFrequently: true});
-      if (!context) { withdraw(surface); return; }
-      context.clearRect(0, 0, width, height);
-      for (const { canvas } of images) context.drawImage(canvas, 0, 0, width, height);
-      send(target, surface, key, NATIVE_MAP_GRAPHICS_MAGIC, input.area, input.continent, 0,
-        Float32Array.from(corners), 32, context.getImageData(0, 0, width, height).data, width, height);
+      if (target.waiting?.version !== key) {
+        if (target.canvas.width !== width) target.canvas.width = width;
+        if (target.canvas.height !== height) target.canvas.height = height;
+        // A scratch canvas that is only read back into the native texture.
+        const context = target.canvas.getContext("2d", {willReadFrequently: true});
+        if (!context) { withdraw(surface); return; }
+        context.clearRect(0, 0, width, height);
+        for (const { canvas } of images) context.drawImage(canvas, 0, 0, width, height);
+        target.waiting = { version: key, pixels: context.getImageData(0, 0, width, height).data };
+      }
+      const busy = send(target, surface, key, NATIVE_MAP_GRAPHICS_MAGIC, input.area, input.continent, 0,
+        Float32Array.from(corners), 32, target.waiting.pixels, width, height);
+      if (!busy) target.waiting = null;
     },
     updateQuads(surface, input) {
       const target = surfaces.find((item) => item?.name === surface);
@@ -163,7 +172,7 @@ export function createNativeMapGraphicsLayer(exports: WebAssembly.Exports, docum
         disposeCartographyResources(owned.map(name => () => withdraw(name)));
       } finally {
         view?.removeEventListener("gw:graphics-context-reset", reset);
-        for (const target of surfaces) if (target) { target.canvas.width = 0; target.canvas.height = 0; target.atlas = null; }
+        for (const target of surfaces) if (target) { target.canvas.width = 0; target.canvas.height = 0; target.atlas = null; target.waiting = null; }
       }
     },
   });

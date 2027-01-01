@@ -4,6 +4,7 @@
  * request is allowed and waits for a fresh outpost arrival of the same
  * character (`game.session`) before inviting.
  */
+import { yearRoundMapId } from "../shared/festival-towns.js";
 import type { TravelFriend } from '../shared/friends.js';
 import { isPvpTravelDestination, travelDestination } from '../shared/travel.js';
 import type { CompanionPlayRegionState } from './companion-play-region-snapshot.js';
@@ -53,7 +54,7 @@ export function createPartyInvite(input: PartyInviteInput) {
     if (pending) return travelling();
     if (!inOutpost(region)) return 'Invite players from an outpost';
     if (!input.chatReady()) return 'Guild Wars chat is not ready';
-    if (friend && region.status === 'ready' && friend.mapId !== region.mapId) {
+    if (friend && region.status === 'ready' && friend.mapId !== yearRoundMapId(region.mapId)) {
       const place = travelDestination(friend.mapId)?.name ?? 'another map';
       return `${friend.character || friend.alias} is in ${place}.${travelOffered ? ' Use Travel and invite.' : ''}`;
     }
@@ -63,7 +64,7 @@ export function createPartyInvite(input: PartyInviteInput) {
     const region = input.region();
     if (!input.travel) return 'Travel is unavailable';
     if (isPvpTravelDestination(friend.mapId)) return NEEDS_PVE;
-    if (region.status === 'ready' && region.mapId === friend.mapId) return 'You are already in this outpost';
+    if (region.status === 'ready' && yearRoundMapId(region.mapId) === friend.mapId) return 'You are already in this outpost';
     return travelling();
   }
 
@@ -99,10 +100,10 @@ export function createPartyInvite(input: PartyInviteInput) {
       const check = () => {
         const region = input.region();
         if (region.status === 'ready') keyed ||= region.characterKey !== null;
-        if (region.status === 'ready' && region.mapId === mapId && !inOutpost(region)) {
+        if (region.status === 'ready' && yearRoundMapId(region.mapId) === mapId && !inOutpost(region)) {
           finish(new Error(`${NEEDS_PVE}. The invite was not sent.`)); return;
         }
-        const arrived = region.status === 'ready' && region.mapId === mapId && (region.characterKey !== null || !keyed)
+        const arrived = region.status === 'ready' && yearRoundMapId(region.mapId) === mapId && (region.characterKey !== null || !keyed)
           && input.chatReady();
         if (arrived && !settle) settle = setTimeout(() => finish(), settleMs);
         else if (!arrived && settle) { clearTimeout(settle); settle = null; }
