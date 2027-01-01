@@ -293,6 +293,12 @@ main process, or the renderer:
 node --import ./scripts/ts-hook.mjs app/tools-cli/diagnostics/attribute-frames.ts <capture.zip> [threshold-ms]
 ```
 
+`wasm.abort` carries the client functions that were running, innermost first, as
+`function:offset` numbers of the module named by the session's client hash. The
+fingerprint names the message; the numbers name the place. `manifest.json` says
+`distributionChannel: null` for an app someone built, whose version is always the
+plain one in `package.json`.
+
 Use a Level 2 capture to inspect CPU stacks and overlapping trace events:
 
 ```bash

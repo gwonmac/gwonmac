@@ -25,7 +25,7 @@ import {
   captureOwnsWebContents,
 } from "./capture.js";
 import { logEvent, recordEvent, recorder } from "./recorder.js";
-import { asRendererFingerprint } from "./schema-fields.js";
+import { asRendererFingerprint, asWasmStack } from "./schema-fields.js";
 
 interface RendererDiagnosticState {
   clockOffsetUs: number;
@@ -382,6 +382,7 @@ export function recordRendererMilestone(
         clockSynchronized,
         ...fields,
         fingerprint: asRendererFingerprint(fields.fingerprint),
+        stack: asWasmStack(fields.stack),
       }, at, ownerId);
       return;
     case "wasm.exit":

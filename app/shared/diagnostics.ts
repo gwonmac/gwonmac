@@ -303,6 +303,9 @@ export type RelogSkipReason = (typeof RELOG_SKIP_REASONS)[number];
  * names a distinct native failure shape, so the export can say *what class* of
  * operation died without carrying text.
  */
+/** How many client functions one crash records. */
+export const WASM_ABORT_STACK_FRAMES = 24;
+
 export const WASM_ABORT_REASON_KINDS = [
   "assertion",
   "indirectCall",
@@ -380,6 +383,8 @@ export interface RendererMilestoneFieldsByName {
     reasonKind: WasmAbortReasonKind;
     fingerprint: string;
     heapBytes: number;
+    /** Client functions, innermost first, as `function:offset` numbers; empty when unknown. */
+    stack: string;
   };
   /** A non-zero client exit: the other way the running game dies. */
   "wasm.exit": { code: number; heapBytes: number };

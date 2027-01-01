@@ -209,7 +209,7 @@ function uploadBytes(
 }
 
 /** Parses only numeric WASM frames; module hashes and JavaScript prose stay local. */
-export function parseWasmStack(stack: string): WasmStackFrame[] {
+export function parseWasmStack(stack: string, limit = MAX_STACK_FRAMES): WasmStackFrame[] {
   const frames: WasmStackFrame[] = [];
   const pattern = /wasm-function\[(\d+)\]:0x([0-9a-f]+)/gi;
   for (const match of stack.matchAll(pattern)) {
@@ -217,7 +217,7 @@ export function parseWasmStack(stack: string): WasmStackFrame[] {
     const codeOffset = Number.parseInt(match[2]!, 16);
     if (Number.isSafeInteger(functionIndex) && Number.isSafeInteger(codeOffset)) {
       frames.push({ functionIndex, codeOffset });
-      if (frames.length === MAX_STACK_FRAMES) break;
+      if (frames.length === limit) break;
     }
   }
   return frames;

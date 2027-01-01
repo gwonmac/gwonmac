@@ -992,8 +992,15 @@ Module = {
     heapWarning?.hide();
     const heapBytes = wasmHeapBytes();
     window.gwLoading?.failCrash(crashTechnicalDetail(reason, heapBytes));
+    // Read now: the client's frames are gone after the first await. V8 keeps ten by default, and
+    // the assertion's own frames would use most of them.
+    const errors = Error as ErrorConstructor & { stackTraceLimit: number };
+    const stackLimit = errors.stackTraceLimit;
+    errors.stackTraceLimit = 50;
+    const abortStack = new Error('client abort').stack ?? '';
+    errors.stackTraceLimit = stackLimit;
     void (async () => {
-      const { classifyWasmAbortReason, wasmAbortFingerprint } =
+      const { classifyWasmAbortReason, wasmAbortFingerprint, wasmAbortStack } =
         await import('./wasm-abort-reason.js');
       await native().diagnostics.recordRendererMilestone(
         'wasm.abort',
@@ -1002,6 +1009,7 @@ Module = {
           reasonKind: classifyWasmAbortReason(reason),
           fingerprint: wasmAbortFingerprint(reason),
           heapBytes,
+          stack: wasmAbortStack(reason, abortStack),
         },
       );
     })().catch(() => {});

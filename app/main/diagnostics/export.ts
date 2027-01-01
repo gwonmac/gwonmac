@@ -47,6 +47,7 @@ import {
   redactDiagnosticText as redactText,
   redactTraceStream,
 } from "./text-scan.js";
+import { packagedDistributionChannel } from "../app-identity.js";
 import type { VisualCaptureEvidence } from "../visual-capture.js";
 
 const execFileAsync = promisify(execFile);
@@ -211,6 +212,8 @@ export async function exportDiagnosticsZip(
       // frame/dimension metadata. Version 2 remains readable by the tools.
       formatVersion: extras.visualProblem ? 3 : 2,
       applicationVersion: extras.appVersion,
+      // "release" for our download; null or another channel for a build someone made.
+      distributionChannel: packagedDistributionChannel(),
       sessionId: recorder.sessionId,
       captureLevel,
       exportedAt: new Date().toISOString(),

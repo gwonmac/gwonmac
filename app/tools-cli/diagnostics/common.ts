@@ -54,6 +54,8 @@ const execFileAsync = promisify(execFile);
 
 interface ManifestFields {
   applicationVersion: string;
+  /** Absent in exports from before 1.0.0-beta.3. */
+  distributionChannel?: string | null;
   sessionId: string;
   captureLevel: 0 | 1 | 2;
   exportedAt: string;
