@@ -11,6 +11,10 @@
  * readable only by the player (0o600). The Feature owns the format: `parse` reads every document
  * the released app writes, and throws for anything else.
  *
+ * Starting from a fallback looks to the player like their work is gone, so a document with a
+ * `name` is reported through `reportSetAside`; bootstrap shows the message. A reader with a
+ * notice of its own does not use it, and a document the app can find again has no name.
+ *
  * Main only: Travel history, Elite Skills capture plans, Maps' map knowledge and Trade Chat's
  * saved offers use `jsonDocument` (their main/ folders); the readers in this folder with their
  * own write path use `readJsonDocument`.
@@ -27,6 +31,18 @@ const DOCUMENT_MODE = 0o600;
 type DamagePolicy<Document> = (
   damaged: Readonly<{ bytes: Buffer; cause: unknown }>,
 ) => Document | Promise<Document>;
+
+let showSetAside: (name: string) => void = () => {};
+
+/** Who tells the player that a document was set aside. Main has one such place. */
+export function onSetAsideReport(show: (name: string) => void): void {
+  showSetAside = show;
+}
+
+/** Reports one document as set aside. `name` is the player's word for it, after "Your". */
+export function reportSetAside(name: string): void {
+  showSetAside(name);
+}
 
 /** The ordinary damage policy: move the file aside, report where it went, use `fallback`. */
 export function setAside<Document>(
@@ -73,11 +89,13 @@ export type JsonDocument<Document> = Readonly<{
   run<Result>(path: string, operation: (stored: Document, save: (next: Document) => Promise<void>) => Promise<Result>): Promise<Result>;
 }>;
 
-export function jsonDocument<Document>({ parse, empty }: Readonly<{
+export function jsonDocument<Document>({ parse, empty, name }: Readonly<{
   /** The document from parsed JSON; throws when it is not one. */
   parse(value: unknown): Document;
   /** The document a missing or unreadable file stands for. */
   empty: Document;
+  /** The player's word for the document; without one the player is not told that it was set aside. */
+  name?: string;
 }>): JsonDocument<Document> {
   const locks = new Map<string, Mutex>();
   const lock = (path: string): Mutex => {
@@ -89,7 +107,7 @@ export function jsonDocument<Document>({ parse, empty }: Readonly<{
     return found;
   };
   const read = (path: string): Promise<Document> =>
-    readJsonDocument(path, { parse, empty, damaged: setAside(path, empty) });
+    readJsonDocument(path, { parse, empty, damaged: setAside(path, empty, () => { if (name) reportSetAside(name); }) });
   const save = (path: string) => (next: Document) => writeAtomicJson(path, next, DOCUMENT_MODE);
   return Object.freeze({
     run: (path, operation) => lock(path).run(async () => operation(await read(path), save(path))),

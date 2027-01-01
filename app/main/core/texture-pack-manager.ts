@@ -16,7 +16,7 @@ import {
 } from "../../shared/texture-packs.js";
 import { writeAtomicJson } from "./atomic-file.js";
 import { decodeDds, type DecodedTexture } from "./dds.js";
-import { readJsonDocument, setAside } from "./json-document.js";
+import { readJsonDocument, reportSetAside, setAside } from "./json-document.js";
 import { Mutex } from "./mutex.js";
 import { readTpf, TpfError } from "./tpf.js";
 
@@ -210,7 +210,7 @@ export class TexturePackManager {
       this.selection = await readJsonDocument(this.paths.selection, {
         parse: parseSelection,
         empty: none,
-        damaged: setAside(this.paths.selection, none),
+        damaged: setAside(this.paths.selection, none, () => reportSetAside("texture pack choice")),
       });
     } catch {
       known = false;

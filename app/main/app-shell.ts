@@ -15,6 +15,7 @@ import { GAME_CHANNELS } from "../shared/ipc/game.js";
 import { LAUNCHER_CHANNELS } from "../shared/ipc/launcher.js";
 import type { AppSettings } from "../shared/settings/index.js";
 import type { LauncherDestination } from "../shared/launcher-contracts.js";
+import { reportSetAside } from "./core/json-document.js";
 import { PreferencesCoordinator } from "./core/preferences-coordinator.js";
 import { logEvent } from "./diagnostics.js";
 import { featureFacts } from "./feature-decision.js";
@@ -60,7 +61,10 @@ export function createAppShell(): AppShell {
 
   const preferences = new PreferencesCoordinator(
     () => gamePaths(),
-    () => logEvent({ k: "travelPreferences.corruptRecovered" }),
+    () => {
+      logEvent({ k: "travelPreferences.corruptRecovered" });
+      reportSetAside("Travel search phrases");
+    },
     publishSettings,
   );
   const windowCoordinator = new WindowCoordinator(

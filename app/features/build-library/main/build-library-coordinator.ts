@@ -5,6 +5,7 @@
  */
 import type { BuildLibrary, BuildLibrarySaved } from "../../../shared/builds/library.js";
 import { loadBuildLibrary, saveBuildLibrary } from "../../../main/core/build-library.js";
+import { reportSetAside } from "../../../main/core/json-document.js";
 import { Mutex } from "../../../main/core/mutex.js";
 
 export class BuildLibraryCoordinator {
@@ -31,7 +32,7 @@ export class BuildLibraryCoordinator {
     library: BuildLibrary,
   ): Promise<BuildLibrarySaved> {
     return this.lockFor(libraryPath).run(async () => {
-      const current = await loadBuildLibrary(libraryPath);
+      const current = await loadBuildLibrary(libraryPath, () => reportSetAside("builds and teams"));
       const expected = this.baselines.get(owner)?.get(libraryPath);
       if (expected === undefined || expected !== JSON.stringify(current)) {
         this.remember(owner, libraryPath, current);

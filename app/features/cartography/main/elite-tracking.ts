@@ -26,7 +26,7 @@ function parse(value: unknown): Document {
   return { formatVersion: 1, characters };
 }
 
-const plans = jsonDocument({ parse, empty: EMPTY });
+const plans = jsonDocument({ parse, empty: EMPTY, name: "Elite Skills list" });
 
 export class EliteTrackingStore {
   get(path: string, characterKey: TravelCharacterKey): Promise<EliteTracking> {

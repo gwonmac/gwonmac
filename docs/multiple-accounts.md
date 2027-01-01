@@ -66,7 +66,9 @@ the recovery notices. Ordinary read failures remain fatal and are never
 treated as corruption.
 
 Every other stored JSON document follows the same split (`json-document.ts`):
-only damaged content is set aside, never a file that could not be read. A
+only damaged content is set aside, never a file that could not be read. The
+player is told which document was set aside (`reportSetAside`). Only Maps' map
+knowledge is silent, because the app finds it again. A
 damaged `templates.json` is copied to a backup and stays in place until the
 next save replaces it. The account starts without a library, so the game keeps
 its own template files; an empty library would delete them. When the library

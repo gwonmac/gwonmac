@@ -4,7 +4,7 @@ import { chmod, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
-import { readJsonDocument, setAside } from "../../app/main/core/json-document.js";
+import { jsonDocument, onSetAsideReport, readJsonDocument, setAside } from "../../app/main/core/json-document.js";
 
 const cases = [
   { name: "a missing file is the empty document", stored: null, mode: 0o600, expected: "empty", moved: false },
@@ -43,3 +43,26 @@ for (const { name, stored, mode, expected, moved } of cases) {
     }
   });
 }
+
+it("tells the player once when a named document was set aside", async (context) => {
+  const folder = await mkdtemp(join(tmpdir(), "gw-json-document-"));
+  context.after(() => rm(folder, { recursive: true, force: true }));
+  const told: string[] = [];
+  onSetAsideReport((name) => { told.push(name); });
+  const parse = (value: unknown) => {
+    if (typeof value !== "string") throw new Error("not a document");
+    return value;
+  };
+  for (const [file, document] of [
+    ["named.json", jsonDocument({ parse, empty: "", name: "saved trade offers" })],
+    ["unnamed.json", jsonDocument({ parse, empty: "" })],
+  ] as const) {
+    const path = join(folder, file);
+    // A file from a newer version: the parser does not know it.
+    await writeFile(path, '{"formatVersion":9}');
+    await document.run(path, async (stored) => assert.equal(stored, ""));
+    await document.run(path, async (stored) => assert.equal(stored, ""));
+  }
+  assert.deepEqual(told, ["saved trade offers"]);
+  assert.equal((await readdir(folder)).length, 2, "both old files are kept");
+});

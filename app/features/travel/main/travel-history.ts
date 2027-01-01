@@ -19,6 +19,7 @@ import { jsonDocument } from "../../../main/core/json-document.js";
 const historyDocument = jsonDocument({
   parse: (value) => parseTravelHistoryDocument(runtimeHistory(value)),
   empty: DEFAULT_TRAVEL_HISTORY,
+  name: "Travel history",
 });
 
 function runtimeHistory(value: unknown): unknown {
