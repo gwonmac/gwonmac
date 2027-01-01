@@ -58,8 +58,8 @@ export const ARENANET_REQUEST_CEILING = 8;
  * glue's `getHeapMax()` returns exactly this. Every surface that reasons
  * about heap headroom — the renderer's watermark notice, the crash detail,
  * the diagnostics summary — derives from this one number, so a future client
- * built with a larger cap (`-sMAXIMUM_MEMORY=4GB` is the upstream ask) is a
- * one-line change here rather than a hunt for stale "2048 MiB" literals.
+ * built with another cap is a one-line change here rather than a hunt for
+ * stale "2048 MiB" literals.
  */
 export const WASM_HEAP_CAP_BYTES = 2_147_483_648;
 
