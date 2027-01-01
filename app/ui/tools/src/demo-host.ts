@@ -64,7 +64,8 @@ export function createDemoHost(storage: Storage | null = null): ToolsHost {
       }
     },
     reloadSkills: async () => undefined,
-    async publishBuild(build) {
+    async publishBuild(build, whenTaken) {
+      if (!whenTaken && location.search.includes("template-taken")) return { nameTaken: build.name };
       await new Promise((resolve) => setTimeout(resolve, 180));
       return { fileName: safeFileName(build.name), location: "Templates/Skills" };
     },
