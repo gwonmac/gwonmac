@@ -191,7 +191,8 @@ describe("ToolsApp build authoring", () => {
   });
 
   it("asks before changing a shared bar and keeps an edited fork related", async () => {
-    const wrapper = await workbench();
+    const host = createDemoHost();
+    const wrapper = await workbench(host);
     await wrapper.get('[role="tab"]:nth-child(2)').trigger("click");
     await wrapper.findAll(".library-row")[0]!.trigger("click");
     await wrapper.findAll(".authoring-bar .skill--editable")[0]!.trigger("click");
@@ -213,6 +214,7 @@ describe("ToolsApp build authoring", () => {
     await flushPromises();
     expect(wrapper.get<HTMLInputElement>("#build-name").element.value).toContain("variant");
     expect(wrapper.findAll(".authoring-bar .skill")[0]!.attributes("title")).toBe("Infuse Health");
+    expect((await host.loadLibrary()).drafts).toEqual([]);
     wrapper.unmount();
   });
 
@@ -280,4 +282,34 @@ describe("ToolsApp build authoring", () => {
   // player's decision to press a primary button and reads as a broken panel
   // rather than as a capability that does not exist yet — this is the one
   // failure mode a real session actually hit.
+
+  it("keeps unsaved build changes and team notes for the next start", async () => {
+    const host = createDemoHost(window.localStorage);
+    const first = await workbench(host);
+    const notes = first.get<HTMLTextAreaElement>("#team-notes");
+    // Typing only: the field still has the keyboard, so nothing saved it yet.
+    notes.element.value = "Bring a summoning stone";
+    await notes.trigger("input");
+    await first.get("#builds-library-tab").trigger("click");
+    const id = first.get<HTMLInputElement>("#build-name");
+    const saved = id.element.value;
+    await id.setValue("Half-finished idea");
+    first.unmount();
+
+    const next = await workbench(host);
+    expect(next.get<HTMLInputElement>("#build-name").element.value).toBe("Half-finished idea");
+    expect(next.text()).toContain("Unsaved draft");
+    await next
+      .findAll(".authoring-actions .ui-button")
+      .find((button) => button.text().includes("Discard"))!
+      .trigger("click");
+    next.unmount();
+
+    const last = await workbench(host);
+    expect(last.get<HTMLTextAreaElement>("#team-notes").element.value).toBe("Bring a summoning stone");
+    await last.get("#builds-library-tab").trigger("click");
+    expect(last.get<HTMLInputElement>("#build-name").element.value).toBe(saved);
+    expect(last.text()).not.toContain("Unsaved draft");
+    last.unmount();
+  });
 });

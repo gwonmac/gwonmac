@@ -69,6 +69,11 @@ Each write goes to a temporary file, is synced, and is then renamed
 (`atomic-file.ts`). Node cannot ask macOS for a full disk flush, so after a
 sudden power loss the last write can be missing, but the older file is whole.
 
+Changes in the Build Library that the player did not save yet are in
+`build-drafts.json` beside that account's `build-library.json`, one entry per
+build or team. Each key press writes it, so a quit, reload or crash keeps them;
+saving or discarding removes the entry.
+
 Every other stored JSON document follows the same split (`json-document.ts`):
 only damaged content is set aside, never a file that could not be read. The
 player is told which document was set aside (`reportSetAside`). Only Maps' map

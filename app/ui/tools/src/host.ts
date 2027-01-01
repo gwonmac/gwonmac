@@ -23,6 +23,7 @@ import type {
   TemplateTakenChoice,
   TemplateFiles,
 } from "../../../shared/tools-bundle-contracts";
+import type { LibraryDraft, LibraryDraftChange } from "../../../shared/builds/drafts";
 import { encodeSkillTemplate } from "../../../shared/builds/skill-template";
 import {
   runTeamApply,
@@ -48,6 +49,8 @@ const PUBLISH_UNAVAILABLE =
 export type LibraryLoad = Readonly<{
   library: BuildLibrary;
   recovered: boolean;
+  /** What the player left unsaved the last time. */
+  drafts?: readonly LibraryDraft[];
   /**
    * Why the skill catalogue is missing, when it is. The library still opens —
    * saved builds stay readable and editable — but nothing new can be authored,
@@ -70,6 +73,7 @@ export interface ToolsHost {
   readonly party: Ref<LiveParty>;
   loadLibrary(): Promise<LibraryLoad>;
   saveLibrary(library: BuildLibrary): Promise<BuildLibrarySaved>;
+  keepDraft(change: LibraryDraftChange): Promise<void>;
   readClipboard(): Promise<string>;
   writeClipboard(text: string): Promise<void>;
   reloadSkills(): Promise<void>;
@@ -168,7 +172,7 @@ function teamApplyProbe(
 /** A host made without the Library's window part (tests): no file, no window of its own, no Maps. */
 const NO_LIBRARY_FILE = (): never => { throw new Error("The Build Library file is not available here."); };
 const NO_LIBRARY_WINDOW: LibraryWindow = Object.freeze({
-  file: Object.freeze({ load: async () => NO_LIBRARY_FILE(), save: async () => NO_LIBRARY_FILE(), list: async () => NO_LIBRARY_FILE() }),
+  file: Object.freeze({ load: async () => NO_LIBRARY_FILE(), save: async () => NO_LIBRARY_FILE(), draft: async () => NO_LIBRARY_FILE() }),
   show: () => {},
   findElite: () => "unavailable" as const,
 });
@@ -339,6 +343,7 @@ export function createNativeHost(
       });
       return skills === null ? saved : { ...saved, skillProblem: skills };
     },
+    keepDraft: (change) => library.file.draft(change),
     async saveLibrary(next) {
       devTrace(development, "library.save.start", {
         builds: next.builds.length,

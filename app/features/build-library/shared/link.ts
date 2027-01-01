@@ -5,10 +5,11 @@
  * exists. `LibraryWindow` is what its window view in the Tools bundle gets from that part.
  */
 import type { BuildLibrary, BuildLibrarySaved } from "../../../shared/builds/library.js";
+import type { LibraryDraft, LibraryDraftChange } from "../../../shared/builds/drafts.js";
 import type { ToolLink } from "../../links.js";
 
 /** The saved library as main read it; `recovered` says a damaged file was set aside. */
-export type SavedLibrary = Readonly<{ library: BuildLibrary; recovered: boolean }>;
+export type SavedLibrary = Readonly<{ library: BuildLibrary; recovered: boolean; drafts: readonly LibraryDraft[] }>;
 
 /**
  * The saved library file of the signed-in account. Main keeps its format and place
@@ -18,6 +19,8 @@ export type LibraryFile = Readonly<{
   load(): Promise<SavedLibrary>;
   /** Replaces the whole library; resolves with the library as written. */
   save(library: BuildLibrary): Promise<BuildLibrarySaved>;
+  /** Keeps or forgets one unsaved change, beside the library. */
+  draft(change: LibraryDraftChange): Promise<void>;
 }>;
 
 export type BuildLibraryLink = ToolLink;

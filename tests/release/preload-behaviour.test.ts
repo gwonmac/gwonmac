@@ -301,6 +301,7 @@ const INVOCATIONS: Invocation[] = [
     args: [{ version: 1, builds: [], teams: [], tags: [] }],
     channel: ipc("buildLibrarySet"),
   },
+  { path: "buildLibrary.draft", args: [{ id: "build-1" }], channel: ipc("buildLibraryDraft") },
   { path: "credentials.load", args: [], channel: ipc("credentialsLoad") },
   {
     path: "credentials.save",

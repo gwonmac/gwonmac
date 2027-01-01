@@ -1,4 +1,5 @@
 /** The offline Build Library host for the workbench, previews and tests. No player loads it. */
+import type { LibraryDraftChange } from "../../../shared/builds/drafts";
 import { ref } from "vue";
 import { parseBuildLibrary } from "../../../shared/builds/parse-library";
 import { demoLibrary, demoParty, demoSkillCatalogue } from "./fixtures";
@@ -19,6 +20,7 @@ function safeFileName(value: string): string {
 export function createDemoHost(storage: Storage | null = null): ToolsHost {
   let memory = cloneLibrary(demoLibrary);
   let clipboard = "";
+  const drafts = new Map<string, LibraryDraftChange>();
   const read = (): BuildLibrary => {
     if (!storage) return cloneLibrary(memory);
     const saved = storage.getItem(STORAGE_KEY);
@@ -46,8 +48,13 @@ export function createDemoHost(storage: Storage | null = null): ToolsHost {
     findElite: () => "unavailable",
     async loadLibrary() {
       memory = read();
-      return { library: cloneLibrary(memory), recovered: false };
+      return {
+        library: cloneLibrary(memory),
+        recovered: false,
+        drafts: [...drafts.values()].filter((draft) => "build" in draft || "notes" in draft),
+      };
     },
+    async keepDraft(change) { drafts.set(change.id, change); },
     async saveLibrary(library) {
       memory = cloneLibrary(library);
       storage?.setItem(STORAGE_KEY, JSON.stringify(memory));
