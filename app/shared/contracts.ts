@@ -64,16 +64,17 @@ export const ARENANET_REQUEST_CEILING = 8;
 export const WASM_HEAP_CAP_BYTES = 2_147_483_648;
 
 /**
- * The bounds a build template transfer is held to, in both directions.
+ * The bounds a build template is held to.
  *
  * One declaration because two processes enforce them and must not disagree:
  * `app/renderer/template-format.ts` applies them while parsing what a player
- * picked, and `app/main/template-export.ts` re-applies them to the payload that
- * arrives over IPC, which is the only version of these numbers that is a trust
- * boundary rather than a format rule.
+ * picked, and `app/shared/template-entries.ts` re-applies the two lengths to the
+ * payload that arrives over IPC, which is the only version of these numbers that
+ * is a trust boundary rather than a format rule.
  *
  * `entries` sits well past the game's own 550-per-root ceiling, so a real
- * collection is never refused; it is here to bound one gesture. `nameLength`
+ * collection is never refused; it bounds one import only. What the game already
+ * holds has no limit, in an export or in the account library. `nameLength`
  * is the client's `WCHAR name[260]` record minus `.txt` and its terminator —
  * `matchingEntries` in `app/renderer/template-save-compatibility.ts` drops
  * anything at or past that, so a longer name would import successfully and

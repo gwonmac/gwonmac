@@ -267,3 +267,8 @@ test("a launch keeps templates that no save delivered", () => {
   // The folder now matches, so the next launch changes nothing.
   assert.equal(withUnsavedTemplates(merged, [], merged.entries), merged);
 });
+
+test("an account with very many templates still gets every one into its library", () => {
+  const folder = Array.from({ length: 4_001 }, (_, index) => entry(`Skills/Farm/${index}.txt`, A));
+  assert.equal(withUnsavedTemplates({ revision: 0, entries: [] }, [], folder).entries.length, 4_001);
+});
