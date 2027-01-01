@@ -111,6 +111,11 @@ export type TradeSavedState = Readonly<{
   players: readonly TradeSavedPlayer[];
 }>;
 
+/** One star or follow the player set or removed. Main applies it to the stored document. */
+export type TradeSavedChange =
+  | Readonly<{ kind: "offer"; offer: TradeSavedOffer; saved: boolean }>
+  | Readonly<{ kind: "player"; player: TradeSavedPlayer; saved: boolean }>;
+
 export const EMPTY_TRADE_SAVED_STATE: TradeSavedState = Object.freeze({
   offers: Object.freeze([]),
   players: Object.freeze([]),
@@ -242,6 +247,30 @@ export function parseTradeSavedState(value: unknown): TradeSavedState {
     offers: Object.freeze(typedOffers),
     players: Object.freeze(players),
   });
+}
+
+export function parseTradeSavedChange(value: unknown): TradeSavedChange {
+  if (isRecord(value) && typeof value.saved === "boolean") {
+    const { kind, saved } = value;
+    const offer = kind === "offer" && hasOnlyKeys(value, ["kind", "offer", "saved"]) ? parseSavedOffer(value.offer) : null;
+    if (offer) return Object.freeze({ kind: "offer", offer, saved });
+    const player = kind === "player" && hasOnlyKeys(value, ["kind", "player", "saved"]) ? parseSavedPlayer(value.player) : null;
+    if (player) return Object.freeze({ kind: "player", player, saved });
+  }
+  throw new TypeError("invalid saved trade change");
+}
+
+/** `state` with one change, the newest entry first. Throws past the limits; it never drops an older entry. */
+export function changeTradeSaved(state: TradeSavedState, change: TradeSavedChange): TradeSavedState {
+  if (change.kind === "offer") {
+    const { offer, saved } = change;
+    const others = state.offers.filter((entry) => entry.source !== offer.source || entry.timestamp !== offer.timestamp);
+    return parseTradeSavedState({ ...state, offers: saved ? [offer, ...others] : others });
+  }
+  const { player, saved } = change;
+  const key = characterKey(player.sender);
+  const others = state.players.filter((entry) => characterKey(entry.sender) !== key);
+  return parseTradeSavedState({ ...state, players: saved ? [player, ...others] : others });
 }
 
 export type ParsedTradePayload =

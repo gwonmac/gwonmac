@@ -1,9 +1,10 @@
 /** The narrow host boundary used by the Trade Chat Vue surface. */
 import {
-  parseTradeSavedState,
+  parseTradeSavedChange,
   type TradeEvent,
   type TradeSearchRequest,
   type TradeSearchResult,
+  type TradeSavedChange,
   type TradeSavedState,
   type TradeSnapshot,
   type TradeSource,
@@ -23,7 +24,7 @@ export type TradeHost = TradeLinks & Readonly<{
   copy(text: string): Promise<void>;
   openSource(source: TradeSource): Promise<void>;
   getSaved(): Promise<TradeSavedState>;
-  setSaved(value: TradeSavedState): Promise<TradeSavedState>;
+  updateSaved(change: TradeSavedChange): Promise<TradeSavedState>;
   getTraderQuotes(): Promise<TraderQuoteSnapshot>;
   getTraderPriceHistory(
     request: TraderPriceHistoryRequest,
@@ -49,7 +50,7 @@ export function createNativeTradeHost(api: NativeTradeHostApi, { links, onLinksC
     ),
     getSaved: () => api.trade.getSaved(),
     // Vue state can contain proxies, which Electron cannot structured-clone.
-    setSaved: (value) => api.trade.setSaved(parseTradeSavedState(value)),
+    updateSaved: (change) => api.trade.updateSaved(parseTradeSavedChange(change)),
     getTraderQuotes: () => api.trade.getTraderQuotes(),
     getTraderPriceHistory: (request) => api.trade.getTraderPriceHistory(request),
     links,

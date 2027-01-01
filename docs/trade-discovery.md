@@ -337,6 +337,9 @@ Saved offers and followed players live in one bounded, owner-only local JSON
 document. The Saved drawer separates Offers and Players. A saved offer keeps
 its exact source, timestamp, sender, message, and saved time. Following a player
 highlights matching current and future rows without sending anything upstream.
+A window sends one change, never the whole list, and main applies it to the stored
+document, so two game windows keep each other's choices. At 100 offers or 100 players
+a new one is refused with a notice; an older one is never dropped.
 
 ## Privacy, safety, and external dependency
 

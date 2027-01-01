@@ -4,7 +4,9 @@
  */
 import {
   EMPTY_TRADE_SAVED_STATE,
+  changeTradeSaved,
   parseTradeSavedState,
+  type TradeSavedChange,
   type TradeSavedState,
 } from "../../../shared/trade-chat.js";
 import { jsonDocument } from "../../../main/core/json-document.js";
@@ -22,9 +24,10 @@ export class TradeSavedStore {
     return savedDocument.run(this.#path, async (saved) => saved);
   }
 
-  set(value: TradeSavedState): Promise<TradeSavedState> {
-    return savedDocument.run(this.#path, async (_stored, save) => {
-      const saved = parseTradeSavedState(value);
+  /** Changes the stored document, so two game windows keep each other's choices. */
+  update(change: TradeSavedChange): Promise<TradeSavedState> {
+    return savedDocument.run(this.#path, async (stored, save) => {
+      const saved = changeTradeSaved(stored, change);
       await save(saved);
       return saved;
     });

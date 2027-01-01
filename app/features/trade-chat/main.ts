@@ -20,7 +20,7 @@ export default mainPart({
         tradeChat,
         isFeatureEnabled,
         getTradeSaved: () => run(() => saved.get()),
-        setTradeSaved: (value) => run(() => saved.set(value)),
+        updateTradeSaved: (change) => run(() => saved.update(change)),
       }),
       // The feed connects on the first subscribe; Trade Chat turning off closes it.
       start: () => ({ stop: () => tradeChat.dispose() }),

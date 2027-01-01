@@ -270,9 +270,9 @@ const INVOCATIONS: Invocation[] = [
   { path: "trade.retry", args: ["kamadan"], channel: ipc("tradeRetry") },
   { path: "trade.getSaved", args: [], channel: ipc("tradeSavedGet") },
   {
-    path: "trade.setSaved",
-    args: [{ offers: [], players: [] }],
-    channel: ipc("tradeSavedSet"),
+    path: "trade.updateSaved",
+    args: [{ kind: "player", player: { sender: "Fixture Seller", savedAt: 1 }, saved: true }],
+    channel: ipc("tradeSavedUpdate"),
   },
   { path: "trade.getMarketRates", args: [], channel: ipc("marketRatesGet") },
   { path: "trade.getTraderQuotes", args: [], channel: ipc("traderQuotesGet") },

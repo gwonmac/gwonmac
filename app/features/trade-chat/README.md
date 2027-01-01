@@ -5,7 +5,7 @@ Trade Chat is a window to browse recent trade messages from Kamadan and Pre-Sear
 2. Search for an item or a character name, and filter by **All**, **Selling** or **Buying**.
 3. Select an offer to read it in full, copy the character name or the offer, or whisper the seller.
 
-**Saved** keeps the offers you starred and the players you follow. **Trader prices** shows Kamadan NPC trader quotes with a short price history.
+**Saved** keeps the offers you starred and the players you follow, up to 100 of each. **Trader prices** shows Kamadan NPC trader quotes with a short price history.
 
 Drag the window by its title bar and resize it from its corner; every game window keeps that place and size. In the launcher's Features tab, **Put back** under **Trade window position** returns it to its default place.
 

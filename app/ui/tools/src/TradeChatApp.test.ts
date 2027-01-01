@@ -4,10 +4,12 @@ import { describe, expect, it, vi } from "vitest";
 import TradeChatApp from "./TradeChatApp.vue";
 import { createDemoTradeHost } from "./demo-trade-host";
 import { type TradeHost } from "./trade-host";
-import type {
-  TradeEvent,
-  TradeMessage,
-  TradeSavedState,
+import {
+  changeTradeSaved,
+  type TradeEvent,
+  type TradeMessage,
+  type TradeSavedChange,
+  type TradeSavedState,
 } from "../../../shared/trade-chat";
 
 async function ledger(host: TradeHost = createDemoTradeHost()) {
@@ -466,7 +468,7 @@ describe("TradeChatApp", () => {
       async copy() {},
       async openSource() {},
       async getSaved() { return { offers: [], players: [] }; },
-      async setSaved(value) { return value; },
+      async updateSaved() { return { offers: [], players: [] }; },
     };
     const wrapper = mount(TradeChatApp, {
       attachTo: document.body,
@@ -530,7 +532,7 @@ describe("TradeChatApp", () => {
     const demo = createDemoTradeHost();
     const host: TradeHost = {
       ...demo,
-      async setSaved() { throw new Error("disk unavailable"); },
+      async updateSaved() { throw new Error("disk unavailable"); },
     };
     const wrapper = mount(TradeChatApp, {
       attachTo: document.body,
@@ -547,19 +549,40 @@ describe("TradeChatApp", () => {
     wrapper.unmount();
   });
 
+  it("keeps every saved offer and says so when Saved is full", async () => {
+    const offers = Array.from({ length: 100 }, (_, index) => ({
+      source: "pre-searing" as const, timestamp: index + 1, sender: "Old Trader", message: "WTS old offer", savedAt: index + 1,
+    }));
+    const updateSaved = vi.fn();
+    const wrapper = mount(TradeChatApp, {
+      attachTo: document.body,
+      props: {
+        host: { ...createDemoTradeHost(), async getSaved() { return { offers, players: [] }; }, updateSaved },
+        mode: "standalone",
+        visible: true,
+      },
+    });
+    await flushPromises();
+    await wrapper.get(".row-quick-action").trigger("click");
+    await flushPromises();
+    expect(updateSaved).not.toHaveBeenCalled();
+    expect(wrapper.get(".trade-notice").text()).toBe("Saved holds 100 offers. Remove one first.");
+    wrapper.unmount();
+  });
+
   it("serializes rapid saved actions without losing either change", async () => {
     const demo = createDemoTradeHost();
     const writes: Array<{
-      value: TradeSavedState;
+      change: TradeSavedChange;
       resolve: (value: TradeSavedState) => void;
     }> = [];
-    const setSaved = vi.fn((value: TradeSavedState) => new Promise<TradeSavedState>((resolve) => {
-      writes.push({ value, resolve });
+    const updateSaved = vi.fn((change: TradeSavedChange) => new Promise<TradeSavedState>((resolve) => {
+      writes.push({ change, resolve });
     }));
     const wrapper = mount(TradeChatApp, {
       attachTo: document.body,
       props: {
-        host: { ...demo, setSaved },
+        host: { ...demo, updateSaved },
         mode: "standalone",
         visible: true,
       },
@@ -569,13 +592,13 @@ describe("TradeChatApp", () => {
     await wrapper.get(".offer-menu [role=menuitemcheckbox]:nth-child(3)").trigger("click");
     await wrapper.get(".offer-menu [role=menuitemcheckbox]:nth-child(4)").trigger("click");
     await flushPromises();
-    expect(setSaved).toHaveBeenCalledTimes(1);
-    writes[0]!.resolve(writes[0]!.value);
+    expect(updateSaved).toHaveBeenCalledTimes(1);
+    const offerSaved = changeTradeSaved({ offers: [], players: [] }, writes[0]!.change);
+    writes[0]!.resolve(offerSaved);
     await flushPromises();
-    expect(setSaved).toHaveBeenCalledTimes(2);
-    expect(writes[1]!.value.offers).toHaveLength(1);
-    expect(writes[1]!.value.players).toHaveLength(1);
-    writes[1]!.resolve(writes[1]!.value);
+    expect(updateSaved).toHaveBeenCalledTimes(2);
+    expect(writes.map(({ change }) => [change.kind, change.saved])).toEqual([["offer", true], ["player", true]]);
+    writes[1]!.resolve(changeTradeSaved(offerSaved, writes[1]!.change));
     await flushPromises();
     expect(wrapper.get(".trade-row").attributes("data-saved-offer")).toBe("");
     expect(wrapper.get(".trade-row").attributes("data-saved-player")).toBe("");
