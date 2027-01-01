@@ -17,6 +17,7 @@ function fixture(options: {
   restoreError?: unknown;
   persistError?: unknown;
   syncNever?: boolean;
+  templatesChanged?: () => void;
 } = {}) {
   const calls: string[] = [];
   const failures: unknown[] = [];
@@ -28,6 +29,9 @@ function fixture(options: {
     open(value: unknown) {
       calls.push(`open:${String(value)}`);
       return {};
+    },
+    close(stream: { path?: string; flags?: number }) {
+      calls.push(`close:${stream.path}`);
     },
     rename(oldPath: string, newPath: string) {
       calls.push(`rename:${oldPath}:${newPath}`);
@@ -94,6 +98,7 @@ function fixture(options: {
   try {
     installGameFilesystem({
       module,
+      ...(options.templatesChanged ? { templatesChanged: options.templatesChanged } : {}),
       failed(error) {
         failures.push(error);
       },
@@ -175,6 +180,22 @@ test("normalizes Guild Wars desktop template paths at the filesystem boundary", 
     "rmdir:Templates/Nested/Path",
     "symlink:Templates/Skills/Created.st:Templates/Skills/Linked.st",
   ]);
+});
+
+test("reports each finished template change, and nothing else", () => {
+  let changes = 0;
+  const { fileSystem } = fixture({ templatesChanged: () => { changes += 1; } });
+  const changesAfter = (action: () => void) => {
+    changes = 0;
+    action();
+    return changes;
+  };
+  const template = "/app:/Templates/Skills/Shockaxe.txt";
+  assert.equal(changesAfter(() => fileSystem.close({ path: template, flags: 0o1101 })), 1);
+  assert.equal(changesAfter(() => fileSystem.unlink("Templates\\Skills\\Shockaxe.txt")), 1);
+  assert.equal(changesAfter(() => fileSystem.rename("Templates\\Equipment\\A.txt", "Templates\\Equipment\\B.txt")), 1);
+  assert.equal(changesAfter(() => fileSystem.close({ path: template, flags: 0 })), 0);
+  assert.equal(changesAfter(() => fileSystem.close({ path: "/app:/gw.cfg", flags: 2 })), 0);
 });
 
 test("blocks game startup and reports an IndexedDB restore failure", () => {

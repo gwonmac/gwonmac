@@ -1041,6 +1041,7 @@ Module = {
 };
 
 function mountGameFilesystem() {
+  let templatesChanged: (() => void) | null = null;
   host.installGameFilesystem({
     module: clientRuntime(),
     log,
@@ -1049,7 +1050,12 @@ function mountGameFilesystem() {
       if (!library) return;
       const { replaceTemplateProjection } = await import('./template-store.js');
       await replaceTemplateProjection(fs, library.entries);
+      const { createTemplateAutosave, saveAccountTemplates } = await import('./account-templates.js');
+      templatesChanged = createTemplateAutosave(saveAccountTemplates, (error) => {
+        log('[err] account templates not saved:', error instanceof Error ? error.name : 'unknown error');
+      });
     },
+    templatesChanged: () => templatesChanged?.(),
     failed(error) {
       window.gwDiagnostics?.event('filesystem.persistenceFailed', error);
       log(

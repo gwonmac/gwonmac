@@ -19,6 +19,8 @@ import type {
   LibraryWindow,
   PublishedTemplate,
   PublishableTemplate,
+  TemplateNameTaken,
+  TemplateTakenChoice,
   TemplateFiles,
 } from "../../../shared/tools-bundle-contracts";
 import { encodeSkillTemplate } from "../../../shared/builds/skill-template";
@@ -71,7 +73,7 @@ export interface ToolsHost {
   readClipboard(): Promise<string>;
   writeClipboard(text: string): Promise<void>;
   reloadSkills(): Promise<void>;
-  publishBuild(build: Build): Promise<PublishedTemplate>;
+  publishBuild(build: Build, whenTaken?: TemplateTakenChoice): Promise<PublishedTemplate | TemplateNameTaken>;
   /** Why publishing into the running client's template list is unavailable. */
   readonly publishUnavailable: string | null;
   applyTeam(
@@ -174,7 +176,7 @@ const NO_LIBRARY_WINDOW: LibraryWindow = Object.freeze({
 export function createNativeHost(
   api: GwNativeApi,
   publishTemplate:
-    | ((template: PublishableTemplate) => Promise<PublishedTemplate>)
+    | ((template: PublishableTemplate) => Promise<PublishedTemplate | TemplateNameTaken>)
     | null,
   /**
    * Team Apply's certified commands, read at each Apply: `null` for a client
@@ -360,16 +362,16 @@ export function createNativeHost(
     readClipboard: () => api.clipboard.readText(),
     writeClipboard: (text) => api.clipboard.writeText(text),
     reloadSkills: loadSkills,
-    async publishBuild(build) {
+    async publishBuild(build, whenTaken) {
       if (publishTemplate === null) throw new Error(PUBLISH_UNAVAILABLE);
       const code = encodeSkillTemplate(build);
       if (code === null) {
         throw new Error("This build cannot be written as a template.");
       }
       devTrace(development, "template.publish.start");
-      const published = await publishTemplate({ name: build.name, code });
+      const published = await publishTemplate({ name: build.name, code, ...(whenTaken ? { whenTaken } : {}) });
       devTrace(development, "template.publish.complete", {
-        location: published.location,
+        ...published,
       });
       return published;
     },

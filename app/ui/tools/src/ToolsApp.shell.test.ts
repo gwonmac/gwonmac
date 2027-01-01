@@ -247,6 +247,35 @@ describe("ToolsApp shell and library", () => {
     wrapper.unmount();
   });
 
+  it("asks before it replaces a different build of the same name in Guild Wars", async () => {
+    const answers: (string | undefined)[] = [];
+    const wrapper = await workbench({
+      ...createDemoHost(),
+      publishBuild: async (_build, whenTaken) => {
+        answers.push(whenTaken);
+        return whenTaken === undefined
+          ? { nameTaken: "Shockaxe" }
+          : { fileName: "Shockaxe 2.txt", location: "Templates/Skills" };
+      },
+    });
+    const press = async (label: string) => {
+      await wrapper.findAll(".authoring-actions .ui-button")
+        .find((button) => button.text().includes(label))!
+        .trigger("click");
+      await flushPromises();
+    };
+    await wrapper.get("#builds-library-tab").trigger("click");
+    await wrapper.findAll(".library-row")[0]!.trigger("click");
+    await press("Export build");
+    await press("Save to Guild Wars");
+    expect(wrapper.text()).toContain("already has a different build named “Shockaxe”");
+    expect(wrapper.text()).not.toContain("Template written:");
+    await press("Keep both");
+    expect(answers).toEqual([undefined, "keepBoth"]);
+    expect(wrapper.text()).toContain("Template written: Shockaxe 2.txt");
+    wrapper.unmount();
+  });
+
   it("keeps export available while explaining unavailable in-game publication", async () => {
     const demo = createDemoHost();
     const wrapper = await workbench({

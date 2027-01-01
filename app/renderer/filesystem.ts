@@ -19,6 +19,10 @@ const REQUIRED_DIRECTORIES = [
   `${MOUNT}/Templates/Equipment`,
 ];
 
+const TEMPLATE_FILE = /(?:^|\/)Templates\/(?:Skills|Equipment)\//i;
+/** O_WRONLY | O_RDWR. */
+const WRITE_ACCESS = 3;
+
 type EmscriptenFileSystem = {
   analyzePath(path: string): { error: number; exists: boolean };
   readdir(path: string): string[];
@@ -30,6 +34,7 @@ type EmscriptenFileSystem = {
   chdir(path: string): void;
   lookupPath(path: string, options?: unknown): unknown;
   open(path: unknown, ...args: unknown[]): unknown;
+  close(stream: { path?: string; flags?: number }): void;
   rename(oldPath: string, newPath: string): void;
   unlink(path: string): void;
   mknod(path: string, ...args: unknown[]): unknown;
@@ -61,11 +66,14 @@ export const installGameFilesystem = ({
   failed,
   log,
   restoreTemplates,
+  templatesChanged,
 }: {
   module: EmscriptenModule;
   failed(error: unknown): void;
   log(...values: unknown[]): void;
   restoreTemplates?(fs: EmscriptenFileSystem): Promise<void>;
+  /** The game or this app wrote, renamed or deleted a template file. */
+  templatesChanged?(): void;
 }) => {
   module.preRun = () => {
     module.addRunDependency(DEPENDENCY);
@@ -122,6 +130,7 @@ export const installGameFilesystem = ({
               // after lookup, which otherwise reintroduces the backslashes.
               const lookupPath = fs.lookupPath.bind(fs);
               const open = fs.open.bind(fs);
+              const close = fs.close.bind(fs);
               const rename = fs.rename.bind(fs);
               const unlink = fs.unlink.bind(fs);
               const mknod = fs.mknod.bind(fs);
@@ -141,9 +150,26 @@ export const installGameFilesystem = ({
                   typeof file === 'string' ? normalize(file) : file,
                   ...args,
                 );
-              fs.rename = (oldPath, newPath) =>
-                rename(normalize(oldPath), normalize(newPath));
-              fs.unlink = (file) => unlink(normalize(file));
+              const changed = (...files: string[]) => {
+                if (files.some((file) => TEMPLATE_FILE.test(file))) templatesChanged?.();
+              };
+              // A write is complete when its stream closes; reads change nothing.
+              fs.close = (stream) => {
+                const { path = '', flags = 0 } = stream;
+                close(stream);
+                if ((flags & WRITE_ACCESS) !== 0) changed(path);
+              };
+              fs.rename = (oldPath, newPath) => {
+                const from = normalize(oldPath);
+                const to = normalize(newPath);
+                rename(from, to);
+                changed(from, to);
+              };
+              fs.unlink = (file) => {
+                const target = normalize(file);
+                unlink(target);
+                changed(target);
+              };
               fs.mknod = (file, ...args) => mknod(normalize(file), ...args);
               fs.mkdir = (file) => mkdir(normalize(file));
               fs.mkdirTree = (file) => mkdirTree(normalize(file));

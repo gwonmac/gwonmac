@@ -7,36 +7,19 @@
  * same one its link uses. Applying a team reaches Team Apply's certified commands and "Find capture
  * locations" reaches Maps, through the links the manifest names.
  */
-import type { EmbeddedToolsBundle, PublishableTemplate, PublishedTemplate } from "../../../shared/tools-bundle-contracts.js";
+import type { EmbeddedToolsBundle, PublishableTemplate, PublishedTemplate, TemplateNameTaken } from "../../../shared/tools-bundle-contracts.js";
 import { toolsUnavailableCopy } from "./tools-unavailable-copy.js";
 import type { WindowContext, WindowRunning } from "../../../renderer/window-part.js";
-import { applyImport, exportEntries, planImport, templateFilesystem } from "../../../renderer/template-store.js";
-import { sanitiseTemplateName } from "../../../renderer/template-format.js";
+import { exportEntries, publishSkillTemplate, templateFilesystem } from "../../../renderer/template-store.js";
 import { createTemplateFiles } from "../../../renderer/template-files.js";
 import { ensureToolsStylesheet } from "../../../renderer/tools-stylesheet.js";
 import { requireToolsApi } from "../../../renderer/tools-native-api.js";
 import { libraryFile } from "./library-file.js";
 
-/**
- * Writes one build where the game's own template dialog will find it.
- *
- * The store decides everything before it writes, so a name already holding
- * this exact code is not a write and re-publishing is idempotent. The client
- * caches its template scan, which is why the returned location is worded for a
- * player who will have to press Refresh List before the build appears.
- */
-async function publishTemplate({ name: raw, code }: PublishableTemplate): Promise<PublishedTemplate> {
+async function publishTemplate(template: PublishableTemplate): Promise<PublishedTemplate | TemplateNameTaken> {
   const fs = templateFilesystem();
   if (fs === null) throw new Error("Guild Wars template storage is not available yet.");
-  const name = sanitiseTemplateName(raw);
-  // The type root, never a subfolder: the client's scan does not descend, so a
-  // template one level down is saved, exported, and listed by nothing in game.
-  const candidate = { kind: "skills" as const, folder: null, name, code };
-  const plan = planImport(fs, [candidate], "replace");
-  if (plan.unsafe > 0) throw new Error("That build name cannot be used as a file name.");
-  if (plan.full > 0) throw new Error("The Skills template folder is at the limit Guild Wars can list.");
-  if (plan.writes.length > 0) await applyImport(fs, plan);
-  return Object.freeze({ fileName: `${name}.txt`, location: "Skills — press Refresh List in Guild Wars to see it" });
+  return publishSkillTemplate(fs, template);
 }
 
 /**

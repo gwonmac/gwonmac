@@ -97,7 +97,7 @@ test("an identical duplicate uses the merge path's case-insensitive identity", a
   assert.equal(canonical.revision, 1);
 });
 
-test("shared save requires a load and one generation refuses changed resubmission", async () => {
+test("shared save requires a load, and a window can save again after each change", async () => {
   const sessions = new AccountTemplateSessions<object>();
   const owner = {};
   let canonical: AccountTemplateLibrary = { revision: 0, entries: [] };
@@ -114,10 +114,11 @@ test("shared save requires a load and one generation refuses changed resubmissio
   );
   sessions.begin(owner, canonical);
   await sessions.save(owner, [entry("Skills/A.txt", A)], persistence);
-  await assert.rejects(
-    sessions.save(owner, [entry("Skills/A.txt", B)], persistence),
-    /reload before saving again/,
-  );
+  // Another account adds a template; this window never sees it, and its next saves keep it.
+  canonical = { revision: 5, entries: [...canonical.entries, entry("Skills/Other.txt", C)] };
+  await sessions.save(owner, [entry("Skills/A.txt", B), entry("Skills/New.txt", A)], persistence);
+  await sessions.save(owner, [entry("Skills/New.txt", A)], persistence);
+  assert.deepEqual(canonical.entries, [entry("Skills/New.txt", A), entry("Skills/Other.txt", C)]);
 });
 
 test("a failure before publication leaves the generation retryable", async () => {
@@ -144,7 +145,7 @@ test("a failure before publication leaves the generation retryable", async () =>
   assert.deepEqual(canonical.entries, [entry("Skills/A.txt", B)]);
 });
 
-test("an unconfirmed publication permits only an identical preserving retry", async () => {
+test("an unconfirmed publication is confirmed by the next save and keeps another window's entry", async () => {
   const sessions = new AccountTemplateSessions<object>();
   const owner = {};
   let canonical: AccountTemplateLibrary = { revision: 0, entries: [] };
@@ -166,18 +167,16 @@ test("an unconfirmed publication permits only an identical preserving retry", as
     sessions.save(owner, [entry("Skills/A.txt", A)], persistence),
     AtomicPublicationUnconfirmedError,
   );
-  await assert.rejects(
-    sessions.save(owner, [entry("Skills/A.txt", B)], persistence),
-    /reload before saving changed templates/,
-  );
   canonical = {
     revision: canonical.revision + 1,
     entries: [...canonical.entries, entry("Skills/Other.txt", C)],
   };
   const expected = canonical;
   await sessions.save(owner, [entry("Skills/A.txt", A)], persistence);
-
   assert.deepEqual(canonical, expected);
+
+  await sessions.save(owner, [entry("Skills/A.txt", B)], persistence);
+  assert.deepEqual(canonical.entries, [entry("Skills/A.txt", B), entry("Skills/Other.txt", C)]);
 });
 
 test("renderer replacement and reload own independent merge generations", async () => {

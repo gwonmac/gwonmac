@@ -34,6 +34,7 @@ import {
 import { resolveTeamApplyPlan } from "../../../shared/builds/team-apply";
 import type { TeamApplyEvent } from "../../../shared/builds/team-apply-runner";
 import { captureParty } from "../../../shared/builds/live-party";
+import type { TemplateTakenChoice } from "../../../shared/tools-bundle-contracts";
 import type { ToolsHost } from "./host";
 import {
   searchLibrary,
@@ -597,11 +598,11 @@ export function useLibrary(host: ToolsHost) {
     return captured;
   };
 
-  const publish = async (build: Build) => {
+  const publish = async (build: Build, whenTaken?: TemplateTakenChoice) => {
     saving.value = true;
     try {
-      const result = await host.publishBuild(build);
-      showNotice(`Template written: ${result.fileName}`);
+      const result = await host.publishBuild(build, whenTaken);
+      if ("fileName" in result) showNotice(`Template written: ${result.fileName}`);
       return result;
     } catch (cause) {
       showNotice(cause instanceof Error ? cause.message : "The template could not be saved.", "error");

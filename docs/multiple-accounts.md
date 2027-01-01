@@ -76,6 +76,13 @@ templates.
 The guided launcher tour has been removed. Existing `introductionVersion`
 fields are ignored on load and disappear on the next presentation save.
 
+Each launch makes the game's template folder match the account's library, so a
+template is safe only once it is in the library. The game window saves the
+library half a second after each template change and again when it closes
+(`account-templates.ts`). In a shared library every save is a three-way merge
+against what that window last loaded or saved. Files that no library can hold
+stay in the folder.
+
 ## Existing installation adoption
 
 The first unified launch publishes the workspace atomically and idempotently:
