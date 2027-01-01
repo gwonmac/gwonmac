@@ -1,6 +1,8 @@
 /**
  * Owns the shared detached HUD atlas. Countdown changes publish bounded glyph
  * quads; only font, badge, or color changes upload pixels to the native client.
+ * Every native change waits for the client's frame to end (client-frame.ts): updates
+ * arrive only on change, so one refused during a suspended frame would be lost.
  */
 import { NATIVE_HUD_ATLAS_SIZE as SIZE, NATIVE_HUD_HEADER, NATIVE_HUD_MAGIC, NATIVE_HUD_QUADS, NATIVE_HUD_KEYCAP, NATIVE_HUD_SKILLS, NATIVE_HUD_LABELS,
   type NativeHudQuad } from "../shared/native-hud.js";
@@ -8,6 +10,7 @@ import { NATIVE_PUBLISH_BUSY } from "../shared/native-publish.js";
 import { type SkillKeyBinding } from "../shared/skill-key-bindings.js";
 import { paintSkillKeyPlate, skillKeyPlateLayout } from "./skill-key-artwork.js";
 import { ensureGuildWarsFont } from "./appearance.js";
+import { betweenClientFrames } from "./client-frame.js";
 
 export type NativeHudItem = Readonly<{
   parent: number; child: number; width: number; height: number;
@@ -142,7 +145,7 @@ export function createNativeHudLayer(exports: WebAssembly.Exports, document: Doc
       x += entry.advance * scale; return result;
     });
   };
-  const render = () => {
+  const draw = () => {
     if (disposed || !available || !fontReady) return;
     // Allocate only on first use. Retain the bounded atlas through short gaps
     // so each new cooldown does not allocate and upload another texture.
@@ -183,7 +186,10 @@ export function createNativeHudLayer(exports: WebAssembly.Exports, document: Doc
     }
 
   };
-  const resetContext = () => { if (typeof reset === "function") reset(); atlasGeneration = 0; signatures.clear(); render(); };
+  const render = () => betweenClientFrames(draw, draw);
+  const resetNative = () => { if (typeof reset === "function") reset(); };
+  const redrawAfterReset = () => { resetNative(); atlasGeneration = 0; signatures.clear(); draw(); };
+  const resetContext = () => betweenClientFrames(redrawAfterReset, redrawAfterReset);
   const view = document.defaultView;
   view?.addEventListener("gw:graphics-context-reset", resetContext);
   const stats = () => ({available, ...Object.fromEntries(["uploads", "updates", "created", "destroyed", "collections", "matched", "published"].map((name) => {
@@ -214,7 +220,7 @@ export function createNativeHudLayer(exports: WebAssembly.Exports, document: Doc
     dispose() {
       if (disposed) return;
       disposed = true;
-      try { if (typeof reset === "function") reset(); }
+      try { betweenClientFrames(reset, resetNative); }
       finally {
         view?.removeEventListener("gw:graphics-context-reset", resetContext);
         if (view?.gwNativeHudStats === stats) delete view.gwNativeHudStats;

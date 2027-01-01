@@ -16,6 +16,7 @@ import { CARTOGRAPHY_CELL_MAP_UNITS, cartographyCellAt } from "./cartography-gri
 import { GAME_UNITS_PER_MAP_UNIT } from "./map-projections.js";
 import { cartographyGridStyleFingerprint } from "./cartography-paint.js";
 import type { WalkableTerrainSurface } from "./walkable-terrain-surface.js";
+import { betweenClientFrames, clientFrameUnfinished } from "../../../renderer/client-frame.js";
 import { paintRoute, type RouteDrawing } from "./route-paint.js";
 
 export type NativeCompassTerrainInput = Readonly<{
@@ -81,7 +82,7 @@ export function createNativeCompassTerrainLayer(exports: WebAssembly.Exports, do
   let version = "";
   let nextSerial = 0;
   let outcome: "hidden" | "ready" | "unavailable" = "hidden";
-  const hide = () => { withdraw(); grid.hide(); version = ""; outcome = "hidden"; };
+  const hide = () => { betweenClientFrames(withdraw, () => { withdraw(); }); grid.hide(); version = ""; outcome = "hidden"; };
   const snapshot = () => ({ status: outcome, area: Number(area.value),
     updates: Number(updates.value), uploads: Number(uploads.value),
     created: Number(created.value), destroyed: Number(destroyed.value), textureSize: Number(textureSize.value) });
@@ -107,6 +108,8 @@ export function createNativeCompassTerrainLayer(exports: WebAssembly.Exports, do
           cartographyGridStyleFingerprint(input.cartography.style), input.cartography.opacity].join(":") : "no-grid",
         input.route?.version ?? "no-route"].join(":");
       if (key === version && Number(serial.value) === nextSerial && Number(area.value) === input.area) return;
+      // The client is suspended inside its own frame: the next update publishes.
+      if (clientFrameUnfinished()) return;
       const mapLeft = input.anchorX + tile.left / GAME_UNITS_PER_MAP_UNIT;
       const mapTop = input.anchorY - tile.top / GAME_UNITS_PER_MAP_UNIT;
       const logicalSize = tile.size / tile.paintScale;

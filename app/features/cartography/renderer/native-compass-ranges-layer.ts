@@ -6,6 +6,7 @@ import { NATIVE_COMPASS_TERRAIN_HEADER_BYTES, NATIVE_COMPASS_TERRAIN_MAGIC,
   NATIVE_COMPASS_TERRAIN_MAX_SIZE, NATIVE_COMPASS_TERRAIN_WORLD_SPAN } from "../../../shared/native-compass-terrain.js";
 import type { MapPainterImage } from "./native-map-graphics-layer.js";
 import { NATIVE_PUBLISH_BUSY } from "../../../shared/native-publish.js";
+import { betweenClientFrames, clientFrameUnfinished } from "../../../renderer/client-frame.js";
 
 export function createNativeCompassRangesLayer(exports: WebAssembly.Exports, document: Document) {
   const memory = exports.memory; const malloc = exports.malloc; const free = exports.free;
@@ -14,7 +15,7 @@ export function createNativeCompassRangesLayer(exports: WebAssembly.Exports, doc
   const nativeArea = exports.gwonmac_compass_ranges_area;
   const canvas = document.createElement("canvas");
   let version = ""; let nextSerial = 0; let disposed = false;
-  const withdraw = () => { if (typeof hide === "function") hide(); version = ""; };
+  const withdraw = () => { if (typeof hide === "function") betweenClientFrames(hide, () => { hide(); }); version = ""; };
   const view = document.defaultView;
   view?.addEventListener("gw:graphics-context-reset", withdraw);
   return Object.freeze({
@@ -29,6 +30,8 @@ export function createNativeCompassRangesLayer(exports: WebAssembly.Exports, doc
         || typeof publish !== "function" || !(serial instanceof WebAssembly.Global) || !(nativeArea instanceof WebAssembly.Global)) return;
       const key = `${area}:${image.version}`;
       if (version === key && Number(serial.value) === nextSerial && Number(nativeArea.value) === area) return;
+      // The client is suspended inside its own frame: the next update publishes.
+      if (clientFrameUnfinished()) return;
       const size = Math.min(NATIVE_COMPASS_TERRAIN_MAX_SIZE, Math.max(64, 2 ** Math.ceil(Math.log2(Math.max(image.canvas.width, image.canvas.height)))));
       if (canvas.width !== size) canvas.width = size;
       if (canvas.height !== size) canvas.height = size;

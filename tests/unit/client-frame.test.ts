@@ -1,0 +1,125 @@
+/**
+ * The client can suspend inside its own frame while it walks its draw list. These tests suspend
+ * the real main-loop driver and check that no native HUD or Compass call lands in that gap, and
+ * that the withheld change still arrives once the frame ends. What the client does when the list
+ * is emptied in the gap: tests/client-artifact/native-frame-draw-list.test.ts.
+ */
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createNativeCompassRangesLayer } from "../../app/features/cartography/renderer/native-compass-ranges-layer.js";
+import { createNativeCompassTerrainLayer } from "../../app/features/cartography/renderer/native-compass-terrain-layer.js";
+import { installClientExit, type ClientExitImports } from "../../app/renderer/client-exit.js";
+import { createNativeHudLayer } from "../../app/renderer/native-hud-layer.js";
+
+const settle = () => new Promise<void>((resolve) => { setImmediate(resolve); });
+
+/** Drives one main-loop run that stays suspended until `finish` or `fail`. */
+function suspendedFrame() {
+  let resolve = () => {}, reject: (error: Error) => void = () => {}, aborted = false;
+  const run = new Promise<void>((done, fail) => { resolve = done; reject = fail; });
+  const mainLoop = () => undefined;
+  const table = new WebAssembly.Table({ element: "anyfunc", initial: 1 });
+  Object.defineProperty(table, "get", { value: () => mainLoop });
+  const imports: ClientExitImports = { env: { emscripten_async_call: () => assert.fail("unexpected delegation") } };
+  installClientExit({
+    imports, instance: () => ({ exports: { EmscriptenExeThreadMainLoop: mainLoop, __indirect_function_table: table } }),
+    onExit: () => undefined, onFailure: () => undefined, aborted: () => aborted, log: () => undefined,
+    requestFrame: (callback) => { callback(0); return 1; },
+    promising: () => () => run,
+  });
+  imports.env!.emscripten_async_call!(0, 0, -1);
+  return {
+    async finish() { resolve(); await settle(); },
+    async abort() { aborted = true; reject(new Error("aborted")); await settle(); },
+  };
+}
+
+const canvas = () => ({ width: 64, height: 64, getContext: () => new Proxy({}, {
+  get: (_target, name) => name === "measureText" ? () => ({ width: 20 })
+    : name === "createLinearGradient" ? () => ({ addColorStop() {} })
+    : name === "getImageData" ? (_x: number, _y: number, width: number, height: number) => ({ data: new Uint8ClampedArray(width * height * 4) })
+    : () => undefined,
+  set: () => true,
+}) });
+const fakeDocument = () => ({ defaultView: new EventTarget(), createElement: canvas }) as unknown as Document;
+
+function hud(calls: string[]) {
+  const memory = new WebAssembly.Memory({ initial: 80 });
+  return createNativeHudLayer({ memory, malloc: () => 1024, free: () => undefined,
+    gwonmac_hud_reset: () => { calls.push("reset"); },
+    gwonmac_hud_atlas: () => { calls.push("atlas"); return 1; },
+    gwonmac_hud_label: (region: number) => {
+      const view = new DataView(memory.buffer, region);
+      calls.push(`label ${view.getUint32(8, true)}: ${view.getUint32(20, true)}`); return 1;
+    } }, fakeDocument());
+}
+
+test("a HUD label withdrawn during a suspended client frame is withdrawn when the frame ends", async () => {
+  const calls: string[] = [];
+  const layer = hud(calls);
+  await settle();
+  layer.update("cooldowns", [{ parent: 43, child: 0, width: 64, height: 64, text: "15" }]);
+  assert.deepEqual(calls.splice(0), ["atlas", "label 0: 2"]);
+
+  const frame = suspendedFrame();
+  layer.update("cooldowns", []);
+  assert.deepEqual(calls, [], "no native call inside the client's frame");
+  await frame.finish();
+  assert.deepEqual(calls.splice(0), ["label 0: 0"], "the HUD is told once; its next update may never come");
+
+  const last = suspendedFrame();
+  layer.dispose();
+  assert.deepEqual(calls, []);
+  await last.finish();
+  assert.deepEqual(calls, ["reset"]);
+});
+
+function compass(calls: string[]) {
+  const memory = new WebAssembly.Memory({ initial: 300 });
+  const global = (value = 0) => new WebAssembly.Global({ value: "f32", mutable: true }, value);
+  const names = ["area", "serial", "updates", "uploads", "created", "destroyed", "size", "camera_x", "camera_y"];
+  const exports = { memory, malloc: () => 1024, free: () => undefined,
+    ...Object.fromEntries(["terrain", "ranges"].flatMap((layer) => [
+      ...names.map((name) => [`gwonmac_compass_${layer}_${name}`, global()]),
+      [`gwonmac_compass_${layer}_width`, global(245)], [`gwonmac_compass_${layer}_height`, global(245)],
+      [`gwonmac_compass_${layer}_hide`, (): void => { calls.push(`${layer} hide`); }],
+      [`gwonmac_compass_${layer}_publish`, (): number => { calls.push(`${layer} publish`); return 1; }],
+    ])) };
+  const terrain = createNativeCompassTerrainLayer(exports, fakeDocument());
+  const ranges = createNativeCompassRangesLayer(exports, fakeDocument());
+  return {
+    hide() { terrain.hide(); ranges.update(null, 7); },
+    show(version: string) {
+      terrain.update({ area: 7, version, anchorX: 100, anchorY: 200, scaleX: 1, scaleY: 1, opacity: 40,
+        style: { veilColor: "#081014", boundaryColor: "#F2A900", boundaryWidth: 1, boundaryCasingColor: "#FFFFFF" },
+        terrain: { canvas: canvas() as unknown as HTMLCanvasElement, mapLeft: 0, mapTop: 0, mapUnitsPerPixel: 2 } });
+      ranges.update({ canvas: canvas() as unknown as HTMLCanvasElement, version }, 7);
+    },
+  };
+}
+
+test("Compass artwork changes only between client frames, and an aborted client gets no more calls", async () => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", { configurable: true, value: new EventTarget() });
+  try {
+    const calls: string[] = [];
+    const layers = compass(calls);
+    layers.show("1");
+    assert.deepEqual(calls.splice(0), ["terrain publish", "ranges publish"]);
+
+    const frame = suspendedFrame();
+    layers.hide(); layers.hide(); layers.show("2");
+    assert.deepEqual(calls, [], "no native call inside the client's frame");
+    await frame.finish();
+    assert.deepEqual(calls.splice(0), ["terrain hide", "ranges hide"]);
+    layers.show("2");
+    assert.deepEqual(calls.splice(0), ["terrain publish", "ranges publish"], "the next update publishes");
+
+    const last = suspendedFrame();
+    layers.hide();
+    await last.abort();
+    assert.deepEqual(calls, []);
+  } finally {
+    if (previous) Object.defineProperty(globalThis, "window", previous); else Reflect.deleteProperty(globalThis, "window");
+  }
+});

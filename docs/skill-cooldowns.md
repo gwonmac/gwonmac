@@ -87,6 +87,10 @@ then reports busy and changes nothing; labels keep the current atlas until a
 later render repacks again. [Cartography](cartography.md) describes the shared
 guard.
 
+Every HUD change waits until the client's own frame has ended
+([`client-frame.ts`](../app/renderer/client-frame.ts)). Labels update only when
+something changes, so the HUD draws its latest state once after the frame.
+
 Live acceptance requires both closed diagnostics and visual confirmation. The
 session must record first observations for skill geometry and cooldowns;
 Settings must show both live states as working; and a recharging skill must show

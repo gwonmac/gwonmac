@@ -220,6 +220,18 @@ certified current device and queue phase, including before its first upload.
 A missing device or an active flush reports busy without changing native state.
 The host keeps the current artwork and retries on a later frame.
 
+The queue check alone is not enough, because withdrawing artwork also changes
+native state. A Compass hide, a HUD reset, and a HUD label change each empty the
+client's list of cached draws. The client walks that list while it draws, and it
+can suspend inside the walk. If the list is emptied in that gap, the client
+aborts with `index < m_count` (`Array.h:587`) when it continues.
+[`client-frame.ts`](../app/renderer/client-frame.ts) therefore holds these calls
+back until the client's frame has ended. `client-exit.ts` drives the main loop
+and reports the start and end of each run. Compass publishes wait for the next
+update; withdrawals and HUD changes run once, right after the frame. After an
+abort nothing runs. `tests/client-artifact/native-frame-draw-list.test.ts` shows
+the abort with the client's own functions.
+
 Guild Wars asserts `m_renderRefCount == 0` in
 `GrModel.cpp` when a retained model is retextured while its renderer still
 holds it, and that assertion aborts the client. Every Compass and map publish
