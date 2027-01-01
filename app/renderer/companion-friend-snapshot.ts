@@ -3,6 +3,7 @@
  * owns its closed scalar wire format and rejects torn or malformed records.
  */
 import { COMPANION_ABI } from "../shared/companion-abi.js";
+import { yearRoundMapId } from "../shared/festival-towns.js";
 
 import type { TravelFriend as CompanionFriend, TravelFriends as CompanionFriends } from "../shared/friends.js";
 
@@ -68,7 +69,7 @@ export function readCompanionFriends(buffer: ArrayBuffer, pointer: number): Comp
       return { status: "waiting", reason: "invalid" };
     }
     keys.add(key);
-    friends.push({ key, status, mapId: view.getUint32(at + 12, true), alias, character });
+    friends.push({ key, status, mapId: yearRoundMapId(view.getUint32(at + 12, true)), alias, character });
   }
   const end = view.getUint32(8, true);
   return start === end && !(end & 1)

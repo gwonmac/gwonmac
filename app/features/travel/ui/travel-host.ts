@@ -250,9 +250,6 @@ export function createNativeTravelHost(
           notice.value = null;
         } else if (next.status === "waiting" && next.reason === "loading") {
           if (current.status === "queued") beginGuildHallLoading(current.target);
-        } else if (current.status === "loading" && next.status !== "ready") {
-          clearAttempt();
-          notice.value = { message: "Guild Hall travel was interrupted.", level: "warning" };
         }
         return;
       }
@@ -306,12 +303,9 @@ export function createNativeTravelHost(
         if (current.status === "queued") beginLoading(current.mapId);
         return;
       }
-      if (current.status !== "loading") return;
-      if (next.status === "waiting") {
-        settleAttempt(current.mapId, "loading");
-        failTravel(current.mapId, "Travel was interrupted. Travel is ready to try again.", "warning");
-        return;
-      }
+      // Right after loading the new map can be unreadable for a moment. Only a readable other map
+      // says that the trip ended elsewhere; the arrival deadline ends one that never becomes readable.
+      if (current.status !== "loading" || next.status === "waiting") return;
       settleAttempt(current.mapId, "loading");
       failTravel(current.mapId, "Guild Wars did not confirm arrival. Travel is ready to try again.", "warning");
     },

@@ -87,11 +87,13 @@ export function observeConsumables(watch: ConsumableWatch, observation: EffectOb
 export type AlcoholObservation =
   | Readonly<{ status: "ready"; gameTimer: number; remainingMs: number }>
   | Readonly<{ status: "waiting" }>;
-export type AlcoholWatch = Readonly<{ gameTimer: number; remainingMs: number; warned: boolean; afterGap?: boolean }> | null;
+export type AlcoholWatch = Readonly<{ gameTimer: number; remainingMs: number; lastMinute: boolean; afterGap?: boolean }> | null;
 
 /**
  * The alcohol time is the kernel's estimate (one minute per level), so its
- * lines say "about". Drinking again above the last minute re-arms the warning.
+ * lines say "about". It warns when the time falls into the last minute; a first
+ * drink that lasts a minute or less starts there and gives no warning.
+ * Drinking again above the last minute re-arms the warning.
  */
 export function observeAlcohol(watch: AlcoholWatch, observation: AlcoholObservation):
   { watch: AlcoholWatch; events: readonly ReminderEvent[] } {
@@ -105,9 +107,9 @@ export function observeAlcohol(watch: AlcoholWatch, observation: AlcoholObservat
       && remaining(observation.gameTimer, watch.gameTimer, watch.remainingMs) <= RAN_OUT_TOLERANCE_MS;
     return { watch: null, events: ranOut ? [event("ended", 0)] : [] };
   }
-  const warned = left <= REMINDER_WARNING_MS && (watch?.warned ?? false);
-  const next = { gameTimer: observation.gameTimer, remainingMs: left, warned: left <= REMINDER_WARNING_MS };
-  return { watch: next, events: left <= REMINDER_WARNING_MS && !warned ? [event("warning", left)] : [] };
+  const lastMinute = left <= REMINDER_WARNING_MS;
+  const next = { gameTimer: observation.gameTimer, remainingMs: left, lastMinute };
+  return { watch: next, events: lastMinute && watch !== null && !watch.lastMinute ? [event("warning", left)] : [] };
 }
 
 export function wantsReminder(options: ReminderOptions, event: ReminderEvent): boolean {

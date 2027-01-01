@@ -225,7 +225,7 @@ Guild Wars asserts `m_renderRefCount == 0` in
 holds it, and that assertion aborts the client. Every Compass and map publish
 therefore reads the same native field first. While it is held, the publish
 reports busy, changes nothing, and the current texture stays drawn; the next
-frame publishes again. The guard's native lookup and field owner are part of
+frame publishes the same pixels again without reading the canvas back a second time. The guard's native lookup and field owner are part of
 each transform's exact function proof.
 
 Mission and World Map cache artwork in world coordinates, with a margin around

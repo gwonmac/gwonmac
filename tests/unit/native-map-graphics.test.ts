@@ -8,12 +8,12 @@ import type { CartographyGridProjection } from "../../app/features/cartography/r
 
 class CanvasPeer {
   width = 128; height = 128;
-  strokes = 0; fills = 0; texts: string[] = [];
+  strokes = 0; fills = 0; reads = 0; texts: string[] = [];
   context = {
     setTransform() {}, clearRect: () => { this.strokes = 0; this.fills = 0; this.texts = []; }, save() {}, restore() {}, scale() {},
     beginPath() {}, rect() {}, roundRect() {}, arc() {}, measureText: (value: string) => ({width: value.length * 6}), clip() {}, drawImage() {}, fillRect() {}, moveTo() {}, lineTo() {}, closePath() {}, setLineDash() {},
     stroke: () => { this.strokes += 1; }, fill: () => { this.fills += 1; }, fillText: (value: string) => { this.texts.push(value); }, strokeText() {},
-    getImageData: (_x: number, _y: number, width: number, height: number) => ({data: new Uint8ClampedArray(width * height * 4)}),
+    getImageData: (_x: number, _y: number, width: number, height: number) => { this.reads += 1; return {data: new Uint8ClampedArray(width * height * 4)}; },
   };
   options: CanvasRenderingContext2DSettings | undefined;
   getContext(...args: [string, CanvasRenderingContext2DSettings?]) { this.options ??= args[1]; return this.context; }
@@ -134,9 +134,11 @@ test("native maps cache textures and release copied input on success, refusal an
   // Busy: the native renderer still holds the texture. It stays drawn and the
   // new artwork is published on a later frame.
   const shown = serial.value; const next = {...input, images: [{...input.images[0]!, version: "2"}]};
+  const reads = () => canvases.reduce((sum, canvas) => sum + canvas.reads, 0); const readBefore = reads();
   behavior = "busy"; layer.update("mission", next); layer.update("mission", next);
   assert.equal(uploads, 4); assert.equal(serial.value, shown, "a busy publish keeps the current texture");
   behavior = "accept"; layer.update("mission", next); layer.update("mission", next); assert.equal(uploads, 5);
+  assert.equal(reads(), readBefore + 1, "artwork is read back once, however long the renderer stays busy");
   behavior = "refuse"; layer.hide("mission"); layer.update("mission", input); assert.equal(serial.value, 0);
   behavior = "throw"; assert.throws(() => layer.update("mission", input), /native failure/);
   assert.equal(allocations, releases);
