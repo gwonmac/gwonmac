@@ -42,6 +42,7 @@ const NO_CAPABILITIES = Object.freeze({
     whisperChat: false,
     chatPrint: false,
     progressObservation: false,
+    vaultPages: false,
 });
 const FULL_MASK = (1 << ENHANCEMENT_CAPABILITY_FIELDS.length) - 1;
 const bit = (field: string) => 1 << ENHANCEMENT_CAPABILITY_FIELDS.indexOf(
@@ -150,6 +151,7 @@ describe("Enhancement client chain", () => {
     whisperChat: false,
     chatPrint: false,
     progressObservation: false,
+    vaultPages: false,
       },
     ]) {
       assert.equal(enhancementCapabilityProfile(unsupported), null);

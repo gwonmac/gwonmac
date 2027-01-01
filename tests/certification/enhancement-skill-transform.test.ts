@@ -28,6 +28,7 @@ const capabilities: EnhancementCapabilities = Object.freeze({
     whisperChat: false,
     chatPrint: false,
     progressObservation: false,
+    vaultPages: false,
   playRegionObservation: true,
     preGameControls: false,
     characterSwitchAction: false,
@@ -157,6 +158,7 @@ test("unselected skill facts stay absent and selected missing facts fail clearly
     whisperChat: false,
     chatPrint: false,
     progressObservation: false,
+    vaultPages: false,
   });
   assert.deepEqual(unselected.labels, []);
   assert.deepEqual(unselected.resolution, {

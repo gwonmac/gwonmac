@@ -25,6 +25,7 @@ import { deriveWhisperChat } from "./enhancement-whisper-proof.js";
 import { deriveResignAction } from "./enhancement-resign-proof.js";
 import { deriveChatPrint } from "./enhancement-chat-filter-proof.js";
 import { deriveProgressObservation } from "./enhancement-progress-proof.js";
+import { deriveVaultPages } from "./enhancement-vault-pages-proof.js";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -653,6 +654,8 @@ function deriveEnhancementBuild(
     : null;
   const progressObservation = requestedCapabilities.progressObservation
     ? deriveProgressObservation(context.moduleView(), reviewedBuilds()) : null;
+  const vaultPages = requestedCapabilities.vaultPages
+    ? deriveVaultPages(context.moduleView(), reviewedBuilds()) : null;
   const resignAction = requestedCapabilities.resignAction
     ? deriveResignAction(context.moduleView()) : null;
   const alcoholObservation = requestedCapabilities.alcoholObservation
@@ -706,6 +709,7 @@ function deriveEnhancementBuild(
         resignAction,
         chatPrint,
         progressObservation,
+        vaultPages,
         gameThread: locatedLocal?.gameThread,
         travelAction: locatedLocal?.travelAction,
         xunlaiAction: locatedLocal?.xunlaiAction,
@@ -753,6 +757,8 @@ function deriveEnhancementBuild(
       ? { whisperChat: changedFeature("whisperChat", "whisper.native-chat-path") } : {}),
     ...(refused("resignAction")
       ? { resignAction: changedFeature("resignAction", "resign.native-chat-path") } : {}),
+    ...(refused("vaultPages")
+      ? { vaultPages: changedFeature("vaultPages", "vault-pages.window-functions") } : {}),
     ...(refused("progressObservation")
       ? { progressObservation: changedFeature("progressObservation", "progress.field-accessors") } : {}),
     ...(refused("chatPrint")

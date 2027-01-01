@@ -68,6 +68,7 @@ const NO_CAPABILITIES: EnhancementCapabilities = Object.freeze({
   whisperChat: false,
   chatPrint: false,
   progressObservation: false,
+  vaultPages: false,
   playRegionObservation: false,
   preGameControls: false,
   characterSwitchAction: false,

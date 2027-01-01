@@ -24,6 +24,7 @@ import teamApply from "./team-apply/feature.js";
 import tools from "./tools/feature.js";
 import tradeChat from "./trade-chat/feature.js";
 import travel from "./travel/feature.js";
+import vaultPages from "./vault-pages/feature.js";
 import walkingRoute from "./walking-route/feature.js";
 import whispers from "./whispers/feature.js";
 import xunlaiStorage from "./xunlai-storage/feature.js";
@@ -52,6 +53,7 @@ export const FEATURES = [
   effectTimers,
   alcoholTimer,
   reminders,
+  vaultPages,
 ] as const;
 
 export type Feature = (typeof FEATURES)[number];

@@ -35,7 +35,7 @@ import {
   doubleClickReport,
   runtimePredecessors,
 } from "../../app/tools-cli/client-qualification.js";
-import { ENHANCEMENT_CAPABILITY_FIELDS } from "../../app/shared/enhancement-contracts.js";
+import { ENHANCEMENT_CAPABILITY_FIELDS, RELEASE_ENHANCEMENT_CAPABILITIES } from "../../app/shared/enhancement-contracts.js";
 
 const STORE = process.env.GW_CLIENT_EVIDENCE
   ?? join(homedir(), "Library", "Application Support", "gwonmac-maintainer", "client-evidence");
@@ -150,10 +150,10 @@ const PATCH_DAY: Readonly<Record<string, PatchDayRow>> = {
   // Template saving, Cartography, player effects and the chat paths accept
   // November 3's relocations of reviewed bodies, and friend observation its
   // moved GcAuthCmd.cpp assertion lines. Quick Item Move needs a review (its
-  // memory-code digest changed).
+  // memory-code digest changed). Vault Pages was first reviewed on this client.
   "2026-11-03-f2a2b07c9c56": {
     template: "proved",
-    refuses: ["quickItemMove"],
+    refuses: ["quickItemMove", "vaultPages"],
     stages: { doubleClick: "proved", cartography: "proved", friends: "proved" },
   },
 };
@@ -167,7 +167,13 @@ const PATCH_DAY: Readonly<Record<string, PatchDayRow>> = {
 function stageRows(bytes: Uint8Array): Readonly<Record<string, string>> {
   let served: ReturnType<typeof runtimePredecessors>;
   try {
-    served = runtimePredecessors(bytes);
+    const { core, tools } = RELEASE_ENHANCEMENT_CAPABILITIES;
+    // Vault Pages was first reviewed on the newest client, so no older fact can
+    // serve it. It shares no function with these stages; they are judged without it.
+    served = runtimePredecessors(bytes, undefined, {
+      core: { ...core, vaultPages: false },
+      tools: { ...tools, vaultPages: false },
+    });
   } catch (error) {
     const refused = `refused (${error instanceof Error ? error.message : "no predecessors"})`;
     return { doubleClick: refused, cartography: refused, friends: refused };

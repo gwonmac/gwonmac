@@ -47,6 +47,7 @@ const NONE: EnhancementCapabilities = Object.freeze({
     whisperChat: false,
     chatPrint: false,
     progressObservation: false,
+    vaultPages: false,
   playRegionObservation: false,
     preGameControls: false,
     characterSwitchAction: false,
@@ -549,6 +550,7 @@ describe("local client verification boundary", () => {
       ...NONE,
       playRegionObservation: true,
       progressObservation: true,
+      vaultPages: true,
     });
     const proved = localFeatureVerdictsForBuild("a".repeat(64), requested, baseline);
     assert.equal(proved.progressObservation.status, "proved");

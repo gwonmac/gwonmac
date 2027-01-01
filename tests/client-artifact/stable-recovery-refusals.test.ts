@@ -42,6 +42,13 @@ async function retainedClient(sha256s: readonly string[]): Promise<Uint8Array | 
 // that is not supplied is skipped, never treated as passing.
 const october22Input = await retainedClient(OCTOBER_22_CLIENTS);
 
+/** This client proves every capability but Vault Pages, first reviewed on November 3. */
+function assertOctober22Verdicts(result: ReturnType<typeof verifyLocalClientBytes>): void {
+  for (const [feature, verdict] of Object.entries(result.featureVerdicts!)) {
+    assert.equal(verdict.status, feature === "vaultPages" ? "changed" : "proved", feature);
+  }
+}
+
 function withBodyByte(
   input: Uint8Array,
   mutation: Readonly<{ functionIndex: number; offset: number; value: number }>,
@@ -65,9 +72,7 @@ test("changed native Hero panel message refuses live integration", {
   const input = october22Input!;
   const original = verifyLocalClientBytes(input);
   assert.equal(original.fileVerdict?.status, "proved");
-  for (const verdict of Object.values(original.featureVerdicts!)) {
-    assert.equal(verdict.status, "proved");
-  }
+  assertOctober22Verdicts(original);
 
   // These coordinates identify the retained regression fixture, not runtime
   // authority. Alter a real native message ID.
@@ -144,7 +149,7 @@ test("partial historic records preserve independently proved current actions", {
 });
 
 
-test("October 22 client proves every capability; its reviewed Party change stays bound", {
+test("October 22 client proves every capability but Vault Pages; its reviewed Party change stays bound", {
   timeout: 120_000,
   skip: october22Input === null ? "no retained October 22 artifact is supplied" : false,
 }, async () => {
@@ -153,9 +158,7 @@ test("October 22 client proves every capability; its reviewed Party change stays
   assert.equal(isLocalClientVerification(result, result.officialSha256), true);
   assert.equal(result.fileVerdict?.status, "proved");
   assert.notEqual(result.templateSaveBuild, null);
-  for (const [feature, verdict] of Object.entries(result.featureVerdicts!)) {
-    assert.equal(verdict.status, "proved", feature);
-  }
+  assertOctober22Verdicts(result);
 
   // Attribute commit now resets the stored value for lookup result 11 as
   // well as 0. Restoring the October jump target is an unreviewed body.

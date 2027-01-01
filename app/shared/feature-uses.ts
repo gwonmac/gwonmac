@@ -33,6 +33,7 @@ export const CAPABILITY_WORDS: Readonly<Record<FeatureUse, Readonly<{ group: Fea
   nativeHudRendering: { group: "draws", text: "Numbers and labels on the game’s own skill bar and effects" },
   chatPrint: { group: "draws", text: "Lines in your chat that only you see" },
   progressObservation: { group: "sees", text: "Your mission, vanquish and Cartographer progress" },
+  vaultPages: { group: "draws", text: "An Expand button in the game’s own storage window" },
   cartography: { group: "draws", text: "Layers on the game’s own Compass and maps" },
 };
 

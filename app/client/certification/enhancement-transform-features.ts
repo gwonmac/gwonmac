@@ -50,6 +50,7 @@ import {
   quickItemMoveDrain,
   type QuickItemMoveGlobals,
 } from "./enhancement-quick-item-move-transform.js";
+import { VAULT_PAGES_CONFIGURE_EXPORT } from "./enhancement-vault-pages-transform.js";
 
 const REVIEWED_TRAVEL_MAP_IDS = TRAVEL_DESTINATIONS.map(({ mapId }) => mapId);
 
@@ -105,6 +106,7 @@ export function featureExportNames(
       ? [ENHANCEMENT_CHAT_FILTER_CONFIGURE_EXPORT]
       : []),
     ...(quick ? [quick.configureExport, quick.modifierExport] : []),
+    ...(capabilities.vaultPages ? [VAULT_PAGES_CONFIGURE_EXPORT] : []),
   ]);
 }
 

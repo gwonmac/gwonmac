@@ -28,5 +28,6 @@ export { default as teamApply } from "./team-apply/companion.js";
 export { default as tools } from "./tools/companion.js";
 export { default as tradeChat } from "./trade-chat/companion.js";
 export { default as travel } from "./travel/companion.js";
+export { default as vaultPages } from "./vault-pages/companion.js";
 export { default as whispers } from "./whispers/companion.js";
 export { default as xunlaiStorage } from "./xunlai-storage/companion.js";
