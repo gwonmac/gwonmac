@@ -254,6 +254,35 @@ the decode constructor are the only callers of the open. Run on the official
 client's own code, 200 loops leak 200 blocks of 64 KiB; the repaired code keeps
 one.
 
+The stage also carries the playback repair (`playback` in its build record). It
+is proved on its own: a client that changed only these functions still gets the
+seek index repair, with `playback: null`. It corrects three mistakes:
+
+- **Sounds that stay silent.** Before a cached sound decodes, the client asks
+  whether it may. The answer is no while too many short sounds decode (10 at
+  the default sound quality), and while the sound's volume category is at 0.
+  The client then marks the cached sound as failed, and it stays silent until
+  the cache drops it or the client restarts. In the web build decode tasks
+  share the main thread, so a busy moment reaches the limit easily. The
+  repaired load asks before it opens the file and waits for a later tick.
+- **Muted sounds.** The gate no longer refuses a volume of 0, or such a sound
+  would wait for good.
+- **Music that stops.** The streaming position adds OpenAL's offset in samples
+  to an offset in bytes. The feeder believes that stereo music plays four times
+  slower than it does, and its reserve of four seconds falls to about one
+  second a few seconds into a track. A longer stall of the main thread empties
+  the queue, and the client takes that for the end of the track. The repaired
+  position counts bytes.
+
+Run on the official client's own code with simulated audio, 20 of 30 new sounds
+started together stay silent, and a stall of 1.1 seconds four seconds into a
+track ends the music. With the repair no sound stays silent, and music survives
+a stall of 2.5 seconds.
+
+`app/renderer/audio-resume.ts` handles a separate case: the client's audio
+library resumes a suspended audio context only for its first start. The host
+resumes any stopped context on the next click or key press.
+
 ## Texture guard
 
 `app/renderer/gl-texture-guard.ts` wraps five GL imports and corrects two

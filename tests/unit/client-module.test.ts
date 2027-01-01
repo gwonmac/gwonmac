@@ -830,6 +830,7 @@ describe("client module preparation", () => {
             destructorFunctionIndex: 8,
             bodySha256: ["4".repeat(64), "5".repeat(64), "6".repeat(64), "7".repeat(64)],
           },
+          playback: null,
           derivations: { [inputSha256]: "3".repeat(64) },
         }),
       },

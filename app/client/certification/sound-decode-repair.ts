@@ -25,6 +25,22 @@
  * callback and clears 11,424 bytes, and the callback is the only function in
  * the module that touches `+6680`, so nothing else frees the index. A build
  * where any of this changed is refused and runs without the repair.
+ *
+ * The same stage carries the playback repair, three client mistakes that
+ * silence sounds or music until a restart:
+ * - loading a sound asks whether it may decode now. "No" (too many short
+ *   sounds are decoding, or the sound's volume category is at 0) marks the
+ *   cached sound as failed, so it stays silent every later time. The repaired
+ *   load asks first and tries again on the next tick, and a volume of 0 no
+ *   longer refuses: a muted sound decodes and plays at volume 0.
+ * - the streaming position adds a byte offset to OpenAL's sample offset. The
+ *   feeder then believes that stereo music plays four times slower, and its
+ *   four seconds of reserve shrink to one. A short stall of the main thread
+ *   runs the music dry, and the client takes that for the end of the track.
+ *   The repaired position counts bytes. It does not ask OpenAL for a byte
+ *   offset, because Emscripten's answer forgets the channels.
+ * The playback repair is proved separately: a client that changed only these
+ * functions still gets the seek index repair.
  */
 import { createHash } from "node:crypto";
 import { ProofRefusal, refusedOrRethrow } from "./stage-refusal.js";
@@ -44,13 +60,13 @@ import type { DecodedFunction } from "./enhancement-evidence-types.js";
 import { functionBody, wasmEvidence } from "./wasm-evidence.js";
 import { roleFingerprint, roleProofView, type RoleProofView } from "./role-fingerprint.js";
 import type { RelocationSpan } from "./semantic-proof.js";
-import { call, i32Const, i32Load, i32Store, localGet } from "./wasm-emit.js";
+import { call, f32Const, i32Const, i32Load, i32Store, localGet, op } from "./wasm-emit.js";
 
 declare const WebAssembly: {
   validate(bytes: Uint8Array): boolean;
 };
 
-export const SOUND_DECODE_REPAIR_TRANSFORM_ABI = 2;
+export const SOUND_DECODE_REPAIR_TRANSFORM_ABI = 3;
 
 /** Where the task keeps its decoder, and where the decoder keeps `index.frames`. */
 export const DECODE_TASK_DECODER_OFFSET = 88;
@@ -88,6 +104,31 @@ const ROLE_SPECS: Readonly<Record<Role, RoleSpec>> = Object.freeze({
   streamFactory: { bodyLength: 372, signature: "i32,i32,i32,i32,i32=>i32", fingerprint: "77f86bae7287325ea7c31a186522d51f0a1170996b25b26d88451bc37821c961" },
 });
 
+type PlaybackRole = "load" | "decodeGate" | "streamPosition" | "streamQueue" | "streamQueueMethod";
+
+/** Proved on client b19f16fd415b. The queue roles are evidence only: they pass the buffer's `+8` to OpenAL as its format. */
+const PLAYBACK_ROLE_SPECS: Readonly<Record<PlaybackRole, RoleSpec>> = Object.freeze({
+  load: { bodyLength: 1_235, signature: "i32=>", fingerprint: "2bdc6bf9f67455cf525d35cc96b7975bd9fbe414a1774a8367983f99bf5203c5" },
+  decodeGate: { bodyLength: 78, signature: "i32=>i32", fingerprint: "abda8f2eea37d1c5665099efa51cfe65830accd71380fe394f621e1a399a1f64" },
+  streamPosition: { bodyLength: 190, signature: "i32,i32,i32=>i32", fingerprint: "8c5bac0f99e937c71e3eb61ddc102ca156418426f8dc3d6a44bf25339dbdb1fb" },
+  streamQueue: { bodyLength: 1_890, signature: "i32,i32,i32,i32,i32,i32=>", fingerprint: "fbe04781a8470649e728ca60bc1040f1ebd53c2122e04a25b51c1ce8d81adff3" },
+  streamQueueMethod: { bodyLength: 57, signature: "i32,i32,i32,i32,i32,i32,i32=>", fingerprint: "5808f1ccc224433820b726cdfc94f7c75ac98ab2c753bb384ec9cebf70c6993d" },
+});
+
+/** The load's file check and its `br_if 3` to the exit that keeps the sound pending, and its own question to the gate. */
+const LOAD_FILE_READY_CALL = 91;
+const LOAD_AFTER_FILE_READY = 100;
+const LOAD_EXIT_DEPTH = 3;
+const LOAD_GATE_CALL = 224;
+/** The gate's `f32.const 0.01`, below which a volume counts as off. */
+const GATE_SILENT_VOLUME = 39;
+/** After `position + samples` has both operands, with the buffer in local 1 and its AL format at `+8`. */
+const POSITION_AFTER_SAMPLES = 158;
+const POSITION_BUFFER_LOCAL = 1;
+const BUFFER_FORMAT_OFFSET = 8;
+/** From the position's slot to the queue method's, in the sound device's vtable. */
+const DEVICE_VTABLE_QUEUE_FROM_POSITION = 88;
+
 /** Body offsets the proof reads: the open call in the constructor, the callback slot in the open. */
 const CONSTRUCTOR_OPEN_CALL = 196;
 const OPEN_CALLBACK_SLOT = 140;
@@ -117,7 +158,9 @@ export const SOUND_DECODE_REPAIR_PROOF_SHA256 = createHash("sha256").update(JSON
   stream: [STREAM_TASK_DECODER_OFFSET, STREAM_TASK_SIZE, STREAM_DELETE_DESTRUCTOR_CALL, STREAM_START_DECODER,
     STREAM_START_OPEN_CALL, STREAM_FILL_DECODER, STREAM_FILL_OPEN_CALL, STREAM_FACTORY_SIZE, STREAM_FACTORY_VTABLE,
     STREAM_FACTORY_QUEUE_CALL, STREAM_FACTORY_TASK_LOCAL, STREAM_VTABLE],
-  contract: "decode-and-stream-task-vtable-open-index-callback-sole-owner-v2",
+  playback: [PLAYBACK_ROLE_SPECS, LOAD_FILE_READY_CALL, LOAD_AFTER_FILE_READY, LOAD_EXIT_DEPTH, LOAD_GATE_CALL,
+    GATE_SILENT_VOLUME, POSITION_AFTER_SAMPLES, POSITION_BUFFER_LOCAL, BUFFER_FORMAT_OFFSET, DEVICE_VTABLE_QUEUE_FROM_POSITION],
+  contract: "decode-and-stream-task-vtable-open-index-callback-sole-owner-playback-v3",
 })).digest("hex");
 
 /** What production rewrites, bound to the exact bodies the proof located. */
@@ -138,6 +181,13 @@ export interface SoundDecodeRepairBuild {
     destructorFunctionIndex: number;
     bodySha256: readonly [string, string, string, string];
   }>;
+  /** The playback repair's functions, or null on a client where only that part does not prove. */
+  readonly playback: Readonly<{
+    loadFunctionIndex: number;
+    gateFunctionIndex: number;
+    positionFunctionIndex: number;
+    bodySha256: readonly [string, string, string];
+  }> | null;
   /** The one input this build was proved on -> the exact hash this stage produces. */
   readonly derivations: Readonly<Record<string, string>>;
 }
@@ -163,6 +213,17 @@ export function soundDecodeRepairOutputSha256(build: SoundDecodeRepairBuild, inp
   return build.derivations[inputSha256] ?? null;
 }
 
+function isPlaybackBuild(value: unknown): value is NonNullable<SoundDecodeRepairBuild["playback"]> {
+  if (!value || typeof value !== "object") return false;
+  const playback = value as Partial<NonNullable<SoundDecodeRepairBuild["playback"]>>;
+  return isIndex(playback.loadFunctionIndex)
+    && isIndex(playback.gateFunctionIndex)
+    && isIndex(playback.positionFunctionIndex)
+    && Array.isArray(playback.bodySha256)
+    && playback.bodySha256.length === 3
+    && playback.bodySha256.every(isSha256);
+}
+
 /** Validate a record that crossed the isolated-process boundary. */
 export function isSoundDecodeRepairBuild(value: unknown, inputSha256: string): value is SoundDecodeRepairBuild {
   if (!value || typeof value !== "object") return false;
@@ -184,6 +245,7 @@ export function isSoundDecodeRepairBuild(value: unknown, inputSha256: string): v
     && Array.isArray(build.stream.bodySha256)
     && build.stream.bodySha256.length === 4
     && build.stream.bodySha256.every(isSha256)
+    && (build.playback === null || isPlaybackBuild(build.playback))
     && !!build.derivations
     && typeof build.derivations === "object"
     && Object.keys(build.derivations).length === 1
@@ -198,15 +260,14 @@ function openSlotSpans(decoded: DecodedFunction): readonly RelocationSpan[] | nu
     : null;
 }
 
-function fingerprint(view: RoleProofView, functionIndex: number, role: Role): string | null {
+function fingerprint(view: RoleProofView, functionIndex: number, role: Role | PlaybackRole): string | null {
   if (role !== "open") return roleFingerprint(view, functionIndex);
   const decoded = view.decoded.get(functionIndex);
   const spans = decoded ? openSlotSpans(decoded) : null;
   return spans ? roleFingerprint(view, functionIndex, spans) : null;
 }
 
-function uniqueRole(view: RoleProofView, role: Role): number | null {
-  const spec = ROLE_SPECS[role];
+function uniqueRole(view: RoleProofView, role: Role | PlaybackRole, spec: RoleSpec): number | null {
   let match: number | null = null;
   for (let index = view.module.functionImportCount; index < view.module.functionTypeIndices.length; index += 1) {
     if (
@@ -253,9 +314,54 @@ function provesStreamTask(view: RoleProofView, located: Readonly<Record<Role, nu
     && callTargetAt(decoded("streamFill"), STREAM_FILL_OPEN_CALL) === located.open;
 }
 
+const callersOf = (view: RoleProofView, functionIndex: number): readonly number[] =>
+  [...view.decoded.values()].filter((entry) => entry.callSites.has(functionIndex)).map((entry) => entry.functionIndex);
+
+/** The three playback functions, or null when one of them or how they connect has changed. */
+function provePlayback(view: RoleProofView): SoundDecodeRepairBuild["playback"] {
+  const roles = Object.fromEntries((Object.keys(PLAYBACK_ROLE_SPECS) as PlaybackRole[])
+    .map((role) => [role, uniqueRole(view, role, PLAYBACK_ROLE_SPECS[role])])) as Record<PlaybackRole, number | null>;
+  if (Object.values(roles).some((index) => index === null)) return null;
+  const { load, decodeGate, streamPosition, streamQueue, streamQueueMethod } = roles as Record<PlaybackRole, number>;
+  const loadCode = view.decoded.get(load)!;
+  const onlyCaller = (callee: number, caller: number) => {
+    const callers = callersOf(view, callee);
+    return callers.length === 1 && callers[0] === caller;
+  };
+  if (
+    !onlyCaller(decodeGate, load)
+    || callTargetAt(loadCode, LOAD_GATE_CALL) !== decodeGate
+    || callTargetAt(loadCode, LOAD_FILE_READY_CALL) === null
+    || !onlyCaller(streamQueue, streamQueueMethod)
+    || callersOf(view, streamPosition).length !== 0
+    || !inDeviceVtable(view, streamPosition, streamQueueMethod)
+  ) return null;
+  const body = (functionIndex: number) => sha256(functionBody(view.module, functionIndex));
+  return {
+    loadFunctionIndex: load,
+    gateFunctionIndex: decodeGate,
+    positionFunctionIndex: streamPosition,
+    bodySha256: [body(load), body(decodeGate), body(streamPosition)],
+  };
+}
+
+/** Whether one vtable holds both methods at their distance, so both work on the same buffer objects. */
+function inDeviceVtable(view: RoleProofView, position: number, queueMethod: number): boolean {
+  const { data, tableRelations } = view.evidence;
+  const [positionSlot, ...others] = tableRelations.get(position) ?? [];
+  if (positionSlot === undefined || others.length > 0) return false;
+  const word = new Uint8Array(4);
+  new DataView(word.buffer).setUint32(0, positionSlot, true);
+  return data.addresses(word).some((address) => {
+    const bytes = data.readBytes(address + DEVICE_VTABLE_QUEUE_FROM_POSITION, 4);
+    return bytes !== null && (tableRelations.get(queueMethod) ?? [])
+      .includes(new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0, true));
+  });
+}
+
 function prove(view: RoleProofView): Omit<SoundDecodeRepairBuild, "derivations"> | null {
   const roles = Object.fromEntries(
-    (Object.keys(ROLE_SPECS) as Role[]).map((role) => [role, uniqueRole(view, role)]),
+    (Object.keys(ROLE_SPECS) as Role[]).map((role) => [role, uniqueRole(view, role, ROLE_SPECS[role])]),
   ) as Record<Role, number | null>;
   if (Object.values(roles).some((index) => index === null)) return null;
   const located = roles as Record<Role, number>;
@@ -277,8 +383,7 @@ function prove(view: RoleProofView): Omit<SoundDecodeRepairBuild, "derivations">
     || !provesStreamTask(view, located)
   ) return null;
   // These three are the open's only callers, so no other decoder is left unrepaired or shared.
-  const openers = [...view.decoded.values()].filter((entry) => entry.callSites.has(located.open))
-    .map((entry) => entry.functionIndex);
+  const openers = callersOf(view, located.open);
   const expected = [located.constructor, located.streamStart, located.streamFill];
   if (openers.length !== expected.length || !expected.every((index) => openers.includes(index))) return null;
   // The callback is the index's only owner: nothing else could free it twice.
@@ -300,6 +405,7 @@ function prove(view: RoleProofView): Omit<SoundDecodeRepairBuild, "derivations">
       destructorFunctionIndex: located.streamDestructor,
       bodySha256: [body("streamFactory"), body("streamStart"), body("streamFill"), body("streamDestructor")],
     },
+    playback: provePlayback(view),
   };
 }
 
@@ -347,10 +453,11 @@ export function rewriteWithBuild(input: Uint8Array, build: SoundDecodeRepairBuil
   const evidence = wasmEvidence(input);
   if (!evidence) fail("invalid or unsupported input module");
   const module = evidence.moduleView();
-  const { stream } = build;
+  const { stream, playback } = build;
   const targets = [build.constructorFunctionIndex, build.destructorFunctionIndex, build.deletingDestructorFunctionIndex,
-    stream.factoryFunctionIndex, stream.startFunctionIndex, stream.fillFunctionIndex, stream.destructorFunctionIndex];
-  const hashes = [...build.bodySha256, ...stream.bodySha256];
+    stream.factoryFunctionIndex, stream.startFunctionIndex, stream.fillFunctionIndex, stream.destructorFunctionIndex,
+    ...(playback ? [playback.loadFunctionIndex, playback.gateFunctionIndex, playback.positionFunctionIndex] : [])];
+  const hashes = [...build.bodySha256, ...stream.bodySha256, ...(playback?.bodySha256 ?? [])];
   targets.forEach((functionIndex, index) => {
     if (functionIndex < module.functionImportCount || sha256(functionBody(module, functionIndex)) !== hashes[index]) {
       fail(`function ${functionIndex} is not the certified body`);
@@ -380,6 +487,20 @@ export function rewriteWithBuild(input: Uint8Array, build: SoundDecodeRepairBuil
   rewrite(stream.fillFunctionIndex, (body) => insertAt(body, STREAM_FILL_OPEN_CALL, streamReopen));
   // The deleting destructor calls this one, so the index is freed once.
   rewrite(stream.destructorFunctionIndex, (body) => prepend(body, release(STREAM_TASK_INDEX_FRAMES_OFFSET)));
+  if (playback) {
+    // if (!mayDecode(this)) return; before the sound's file is opened, so it stays pending.
+    rewrite(playback.loadFunctionIndex, (body) => insertAt(body, LOAD_AFTER_FILE_READY,
+      concat(localGet(0), call(playback.gateFunctionIndex), op(0x45, 0x0d, LOAD_EXIT_DEPTH))));
+    // No volume is below 0, so the gate only waits for a free decoder.
+    rewrite(playback.gateFunctionIndex, (body) => {
+      const changed = body.slice();
+      changed.set(f32Const(0), GATE_SILENT_VOLUME);
+      return changed;
+    });
+    // samples << popcnt(format & 3): AL_FORMAT_MONO8 to STEREO16 (0x1100 to 0x1103) are 1, 2, 2 and 4 bytes a sample.
+    rewrite(playback.positionFunctionIndex, (body) => insertAt(body, POSITION_AFTER_SAMPLES,
+      concat(localGet(POSITION_BUFFER_LOCAL), i32Load(BUFFER_FORMAT_OFFSET), i32Const(3), op(0x71, 0x69, 0x74))));
+  }
   const sections = splitSections(input);
   if (!sectionById(sections, 10)) fail("module has no code section");
   const output = concat(
