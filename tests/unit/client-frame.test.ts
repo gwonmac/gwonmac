@@ -14,9 +14,9 @@ import { createNativeHudLayer } from "../../app/renderer/native-hud-layer.js";
 
 const settle = () => new Promise<void>((resolve) => { setImmediate(resolve); });
 
-/** Drives one main-loop run that stays suspended until `finish` or `fail`. */
+/** Drives one main-loop run that stays suspended until it finishes, aborts or is the client's last. */
 function suspendedFrame() {
-  let resolve = () => {}, reject: (error: Error) => void = () => {}, aborted = false;
+  let resolve = () => {}, reject: (error: Error) => void = () => {}, aborted = false, started = false;
   const run = new Promise<void>((done, fail) => { resolve = done; reject = fail; });
   const mainLoop = () => undefined;
   const table = new WebAssembly.Table({ element: "anyfunc", initial: 1 });
@@ -25,12 +25,18 @@ function suspendedFrame() {
   installClientExit({
     imports, instance: () => ({ exports: { EmscriptenExeThreadMainLoop: mainLoop, __indirect_function_table: table } }),
     onExit: () => undefined, onFailure: () => undefined, aborted: () => aborted, log: () => undefined,
-    requestFrame: (callback) => { callback(0); return 1; },
+    requestFrame: (callback) => { if (!started) { started = true; callback(0); } return 1; },
     promising: () => () => run,
   });
-  imports.env!.emscripten_async_call!(0, 0, -1);
+  const schedule = () => imports.env!.emscripten_async_call!(0, 0, -1);
+  schedule();
   return {
-    async finish() { resolve(); await settle(); },
+    /** A running client schedules its next run before this one ends. */
+    async finish() { schedule(); resolve(); await settle(); },
+    /** The client's termination run schedules nothing. */
+    async exit() { resolve(); await settle(); },
+    /** An abort from a socket event or a timer, outside any run. */
+    abortNow() { aborted = true; },
     async abort() { aborted = true; reject(new Error("aborted")); await settle(); },
   };
 }
@@ -123,7 +129,6 @@ function compass(calls: string[]) {
   };
 }
 
-// Last: its aborted client never ends its frame, so nothing native runs after it.
 test("Compass artwork changes only between client frames, and an aborted client gets no more calls", async () => {
   const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
   Object.defineProperty(globalThis, "window", { configurable: true, value: new EventTarget() });
@@ -147,5 +152,25 @@ test("Compass artwork changes only between client frames, and an aborted client 
     assert.deepEqual(calls, []);
   } finally {
     if (previous) Object.defineProperty(globalThis, "window", previous); else Reflect.deleteProperty(globalThis, "window");
+  }
+});
+
+// Last: its client is over, so nothing native runs after it.
+test("a client that exited or aborted gets no more graphics calls", async () => {
+  const calls: string[] = [];
+  const layer = hud(calls);
+  await settle();
+  const label = [{ parent: 43, child: 0, width: 64, height: 64, text: "15" }];
+  const ends = {
+    exited: (frame: ReturnType<typeof suspendedFrame>) => frame.exit(),
+    "aborted between its runs": async (frame: ReturnType<typeof suspendedFrame>) => { await frame.finish(); calls.length = 0; frame.abortNow(); },
+  };
+  for (const [state, end] of Object.entries(ends)) {
+    const frame = suspendedFrame();
+    layer.update("cooldowns", label);
+    await end(frame);
+    assert.deepEqual(calls.splice(0), [], `${state}: what waited is dropped`);
+    layer.update("cooldowns", []); layer.update("cooldowns", label);
+    assert.deepEqual(calls.splice(0), [], `${state}: our timers go on, the client is not called`);
   }
 });

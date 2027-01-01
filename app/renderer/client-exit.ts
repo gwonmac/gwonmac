@@ -20,7 +20,7 @@
  * which keeps native graphics calls out of a suspended frame.
  */
 
-import { clientFrameFinished, clientFrameStarted } from "./client-frame.js";
+import { clientFrameFinished, clientFrameStarted, clientInstalled } from "./client-frame.js";
 
 type WasmCallback = (...args: number[]) => unknown;
 type PromisingCallback = (...args: number[]) => Promise<unknown>;
@@ -71,6 +71,7 @@ export function installClientExit(options: ClientExitOptions): void {
   let promisingMainLoop: PromisingCallback | null = null;
   let scheduleGeneration = 0;
   let settled = false;
+  clientInstalled(() => settled || options.aborted());
 
   const fail = (error: unknown): void => {
     if (settled) return;
@@ -115,11 +116,12 @@ export function installClientExit(options: ClientExitOptions): void {
       clientFrameStarted();
       void run(argument).then(
         () => {
-          if (!options.aborted()) clientFrameFinished();
           // A running tick schedules the next generation before it resolves.
           // The client's termination tick completes its cleanup and does not.
-          if (settled || generation !== scheduleGeneration) return;
-          settled = true;
+          const last = !settled && generation === scheduleGeneration;
+          if (last) settled = true;
+          clientFrameFinished();
+          if (!last) return;
           void Promise.resolve(options.onExit()).catch(options.onFailure);
         },
         fail,

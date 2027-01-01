@@ -8,15 +8,24 @@
  * aborts with `index < m_count` (Array.h:587).
  *
  * `client-exit.ts` drives the main loop and reports each run here. Each window holds one client,
- * so this state is shared. A run that fails or aborts never ends: a dead client gets no more calls.
+ * so this state is shared. A client that exited, failed or aborted gets no more calls, and what
+ * still waited for it is dropped: its graphics are gone, while our animation frames go on.
  */
 
 let unfinishedRuns = 0;
+let clientOver = () => false;
 const waiting = new Map<unknown, () => void>();
 
-/** True from the start of a main-loop run until it has returned, suspended time included. */
+/** A new client takes the window; `over` says when it has exited, failed or aborted. */
+export function clientInstalled(over: () => boolean): void {
+  unfinishedRuns = 0;
+  waiting.clear();
+  clientOver = over;
+}
+
+/** True during a main-loop run, suspended time included, and for good once the client is over. */
 export function clientFrameUnfinished(): boolean {
-  return unfinishedRuns > 0;
+  return unfinishedRuns > 0 || clientOver();
 }
 
 /**
@@ -24,6 +33,7 @@ export function clientFrameUnfinished(): boolean {
  * their order; a second request with the same `key` replaces the first one in its place.
  */
 export function betweenClientFrames(key: unknown, action: () => void): void {
+  if (clientOver()) return;
   if (unfinishedRuns > 0) waiting.set(key, action);
   else action();
 }
@@ -37,6 +47,7 @@ export function clientFrameFinished(): void {
   if (unfinishedRuns > 0) return;
   const actions = [...waiting.values()];
   waiting.clear();
+  if (clientOver()) return;
   for (const action of actions) {
     try {
       action();
