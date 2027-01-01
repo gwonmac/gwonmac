@@ -288,7 +288,7 @@ function showSetAsideNotice(name: string): void {
     buttons: ["OK"],
     message: `Your ${name} could not be read`,
     detail:
-      "Guild Wars Reforged started with an empty file. The old file is kept in the same folder, with “corrupt” in its name.",
+      "Guild Wars Reforged started a new file. The old file is kept in the same folder, with “corrupt” in its name.",
   });
 }
 
