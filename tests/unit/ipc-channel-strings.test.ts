@@ -70,6 +70,7 @@ const CASES = {
     "gw:templates:export",
   ] },
   tools: { actual: channelStrings(TOOL_CONTRACTS.map((contract) => contract.channels)), strings: [
+    "gw:buildLibrary:draft",
     "gw:buildLibrary:get",
     "gw:buildLibrary:set",
     "gw:cartography:evidenceExport",
