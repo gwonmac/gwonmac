@@ -7,7 +7,7 @@ import { CLIENT_CURSOR_HIDDEN_EVENT } from './cursor-refresh.js';
 import {
   dispatchHeldKeyRelease,
   HeldKeys,
-  isMovementKey,
+  isTextEntryKey,
   modifierOfCode,
 } from './held-keys.js';
 
@@ -613,8 +613,11 @@ export const installGameInput = ({
       // ignores that keydown while the first press is still held. Restate the
       // missing release before each AppKit repeat. The physical key remains in
       // the ledger, so interruption cleanup and the final trusted keyup still
-      // release it normally. AppKit remains the only repeat clock.
-      if (REPEATED_ARROW_KEYS.has(key)) dispatchHeldKeyRelease(held);
+      // release it normally. AppKit remains the only repeat clock. On the canvas
+      // an arrow moves the character, and a release there would stop it.
+      if (REPEATED_ARROW_KEYS.has(key) && textInputs.has(event.target)) {
+        dispatchHeldKeyRelease(held);
+      }
       traceKey(event, 'down', 'observed');
       return;
     }
@@ -730,14 +733,17 @@ export const installGameInput = ({
   }, true);
 
   // Guild Wars moves keyboard focus from the canvas into a hidden proxy when
-  // chat opens. A movement key released after that boundary may update the
-  // proxy without clearing the canvas state that started the movement. End
-  // only movement presses owned by the canvas at the boundary; subsequent
-  // W/A/S/D presses belong to the text field and type normally.
+  // chat opens. A game key released after that boundary may update the proxy
+  // without clearing the canvas state that started the movement. The player can
+  // bind movement to any key, so every game key the canvas owns ends at the
+  // boundary; later presses belong to the text field and type normally.
+  // Modifiers and the keys that open, leave or edit the field stay as they are:
+  // their state belongs to the field too, and an early Enter release would turn
+  // its next repeat into a second Enter.
   for (const input of textInputs) {
     input?.addEventListener('focus', () => {
-      heldKeys.release((code, held) =>
-        held.target === canvas && isMovementKey(code));
+      heldKeys.release((code, held) => held.target === canvas
+        && modifierOfCode(code) === undefined && !isTextEntryKey(code));
     });
   }
 

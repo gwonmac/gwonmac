@@ -238,9 +238,10 @@ therefore asks main for the Quit-or-Reload sheet only after its Enter is
 released and its click run can add no further click.
 
 When Guild Wars moves focus from the canvas into one of its hidden text proxies,
-the renderer releases canvas-owned W, A, S, and D at that boundary. This keeps
-movement state out of chat without changing later text input or releasing any
-other game key.
+the renderer releases every game key the canvas owns at that boundary, because
+the player can bind movement to any key. This keeps movement state out of chat
+without changing later text input. Control, Shift, Alt, Enter, Escape, Tab,
+Backspace, and Delete stay held.
 
 Moving focus from the game canvas into a control in the same renderer does not
 blur Guild Wars. Settings, Tools, Travel, warnings, and game text fields remain
@@ -306,8 +307,9 @@ Before the first window exists, Electron writes the bundle-specific persistent
 repeat keydowns to hidden text proxies for printable characters, Backspace,
 Delete, and navigation keys. It does not change the global macOS preference,
 create a timer, or synthesize repeat cadence. macOS remains the sole repeat
-clock. Guild Wars treats arrows as transitions, so the renderer puts a release
-before each native repeated arrow press. This lets chat history and cursor
+clock. Guild Wars treats arrows as transitions, so in a hidden text proxy the
+renderer puts a release before each native repeated arrow press. On the canvas
+a held arrow stays one press, because it moves the character. This lets chat history and cursor
 movement follow the native cadence. Automated tests prove how Chromium handles
 supplied repeat events. A packaged physical test proves that AppKit supplies
 them to the current client.
