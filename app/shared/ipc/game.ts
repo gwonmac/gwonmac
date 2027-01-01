@@ -106,7 +106,8 @@ export const GAME_CHANNELS = {
   rendererCommand: event<[id: number, command: RendererCommand]>("gw:renderer:command"),
   rendererCommandDone: send<[id: number, outcome: RendererCommandCompletion]>("gw:renderer:commandDone"),
   inputTraceEvent: event<[entry: MainInputTraceEntry]>("gw:inputTrace:event"),
-  profileTemplatesLoad: invoke<[], AccountTemplateLibrary | null>("gw:profileTemplates:load"),
+  // `folder` is what the game's folder holds now; what no save delivered comes back with the library.
+  profileTemplatesLoad: invoke<[folder: readonly TemplateExportEntry[]], AccountTemplateLibrary | null>("gw:profileTemplates:load"),
   profileTemplatesSave: invoke<[entries: readonly TemplateExportEntry[]], void>("gw:profileTemplates:save"),
 } as const;
 

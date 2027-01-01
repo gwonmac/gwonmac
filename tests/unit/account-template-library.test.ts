@@ -4,6 +4,7 @@ import { test } from "node:test";
 import {
   AccountTemplateSessions,
   reconcileAccountTemplates,
+  withUnsavedTemplates,
 } from "../../app/main/core/account-template-library.js";
 import { AtomicPublicationUnconfirmedError } from "../../app/main/core/atomic-file.js";
 import type { AccountTemplateLibrary } from "../../app/shared/accounts-contracts.js";
@@ -241,4 +242,28 @@ test("two names that differ only in letter case keep both builds", async () => {
     entry("Skills/monk (conflict).txt", B),
     entry("Skills/Monk.txt", A),
   ]);
+});
+
+test("a launch keeps templates that no save delivered", () => {
+  const library = { revision: 4, entries: [entry("Skills/Saved.txt", A), entry("Skills/Edited.txt", A)] };
+  const folder = [
+    entry("Skills/Saved.txt", A),
+    entry("Skills/Edited.txt", B),
+    entry("Skills/BeforeCrash.txt", C),
+    entry("Skills/DeletedElsewhere.txt", C),
+  ];
+  const received = [...library.entries, entry("Skills/DeletedElsewhere.txt", C)];
+
+  const merged = withUnsavedTemplates(library, received, folder);
+  assert.deepEqual(merged, {
+    revision: 5,
+    entries: [
+      entry("Skills/BeforeCrash.txt", C),
+      entry("Skills/Edited (conflict).txt", B),
+      entry("Skills/Edited.txt", A),
+      entry("Skills/Saved.txt", A),
+    ],
+  });
+  // The folder now matches, so the next launch changes nothing.
+  assert.equal(withUnsavedTemplates(merged, [], merged.entries), merged);
 });

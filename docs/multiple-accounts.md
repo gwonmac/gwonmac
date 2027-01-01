@@ -85,6 +85,14 @@ library half a second after each template change and again when it closes
 against what that window last loaded or saved. Files that no library can hold
 stay in the folder.
 
+Before a launch replaces the folder, it adds what the folder holds and the
+library never received (`withUnsavedTemplates`): a template from just before a
+crash, or from a save that failed. When both hold a different build under one
+name, both stay, one as `(conflict)`. With a shared library, main also notes in
+the account's own `templates.json` what the folder and the library last had in
+common. That note tells an unsaved template from one that another account
+deleted; without it, a deleted template can come back once.
+
 ## Existing installation adoption
 
 The first unified launch publishes the workspace atomically and idempotently:

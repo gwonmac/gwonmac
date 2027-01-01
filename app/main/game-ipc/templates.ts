@@ -4,7 +4,7 @@
  */
 import { logEvent } from "../diagnostics.js";
 import { channel } from "../ipc-channel-registry.js";
-import { nothing, one } from "../ipc-values.js";
+import { one } from "../ipc-values.js";
 import { parseTemplateEntries } from "../../shared/template-entries.js";
 import { exportTemplates } from "../template-export.js";
 import type { GameHandlers, GameIpcInput } from "./part.js";
@@ -21,7 +21,8 @@ export default ({ accounts, windows }: GameIpcInput) => ({
       }
       return result;
     }),
-    profileTemplatesLoad: channel(nothing, (win) => accounts.loadTemplates(win)),
+    profileTemplatesLoad: channel(one(parseTemplateEntries), (win, folder) =>
+      accounts.loadTemplates(win, folder)),
     profileTemplatesSave: channel(one(parseTemplateEntries), (win, entries) =>
       accounts.saveTemplates(win, entries)),
   } satisfies GameHandlers,

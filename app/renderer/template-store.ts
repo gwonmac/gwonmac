@@ -112,6 +112,8 @@ function safeSegment(segment: string): boolean {
     && !segment.includes('/')
     && !segment.includes('\\')
     && !segment.includes(':')
+    && !/\p{Cc}/u.test(segment)
+    && segment.length <= TEMPLATE_CEILINGS.nameLength
   );
 }
 
@@ -187,7 +189,9 @@ function collect(
   if (!entry.toLowerCase().endsWith(EXTENSION)) return;
   const code = readCode(fs, path);
   if (code === null) return;
-  found.push({ kind, folder, name: entry.slice(0, -EXTENSION.length), code });
+  const candidate = { kind, folder, name: entry.slice(0, -EXTENSION.length), code };
+  // One name that main refuses would refuse the whole save, so such a file stays in the folder only.
+  if (templatePath(candidate) !== null) found.push(candidate);
 }
 
 /** Everything the game holds, addressed the way an export folder addresses it. */
@@ -364,7 +368,9 @@ export async function applyImport(
 
 /** Only what an export can carry: any other file is in no library, so deleting it would lose it. */
 function isTemplateFile(fs: TemplateFileSystem, path: string): boolean {
-  return path.toLowerCase().endsWith(EXTENSION) && readCode(fs, path) !== null;
+  // ['', 'app:', 'Templates', <type>, then one folder at most and the file name]
+  const names = path.slice(0, -EXTENSION.length).split('/').slice(4);
+  return path.toLowerCase().endsWith(EXTENSION) && names.every(safeSegment) && readCode(fs, path) !== null;
 }
 
 /** Replace the isolated profile's working templates with a canonical snapshot. */

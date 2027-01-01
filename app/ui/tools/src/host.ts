@@ -379,7 +379,7 @@ export function createNativeHost(
     applyBuild: (build, hero, onEvent) => execute({ mode: 'none', members: hero === null
       ? [{ hero, build, behaviour: null }]
       : [{ hero: null, build: null, behaviour: null }, { hero, build, behaviour: null }] }, onEvent, { build, hero }),
-    async loadTemplates() { return readTemplates ? readTemplates() : (await api.profileTemplates.loadTemplates())?.entries ?? []; },
+    async loadTemplates() { return readTemplates ? readTemplates() : (await api.profileTemplates.loadTemplates([]))?.entries ?? []; },
     templateFiles,
     cancelApply() {
       if (activeApply !== null) {

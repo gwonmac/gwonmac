@@ -287,7 +287,7 @@ const INVOCATIONS: Invocation[] = [
   },
   {
     path: "profileTemplates.loadTemplates",
-    args: [],
+    args: [[{ path: "Skills/Unsaved.txt", contents: "OQCiUyo8AkVwR4KMMGAAAEAA" }]],
     channel: ipc("profileTemplatesLoad"),
   },
   {

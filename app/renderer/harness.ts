@@ -1060,9 +1060,9 @@ function mountGameFilesystem() {
     module: clientRuntime(),
     log,
     async restoreTemplates(fs) {
-      const library = await native().profileTemplates.loadTemplates();
+      const { exportEntries, replaceTemplateProjection } = await import('./template-store.js');
+      const library = await native().profileTemplates.loadTemplates(exportEntries(fs));
       if (!library) return;
-      const { replaceTemplateProjection } = await import('./template-store.js');
       await replaceTemplateProjection(fs, library.entries);
       const { createTemplateAutosave, saveAccountTemplates } = await import('./account-templates.js');
       templatesChanged = createTemplateAutosave(saveAccountTemplates, (error) => {

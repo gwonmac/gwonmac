@@ -166,6 +166,28 @@ export function reconcileAccountTemplates(
     .sort((left, right) => left.path.localeCompare(right.path));
 }
 
+/**
+ * The library a launch gives the game's folder: the stored one, plus what the folder holds and no
+ * save ever delivered (a crash, a forced quit, a failed save). Without this the launch would
+ * delete those templates. `received` is what the folder last had in common with the library: an
+ * entry that is unchanged since then and gone from the library was deleted by another account,
+ * and stays deleted. Returns `library` itself when there is nothing to add.
+ */
+export function withUnsavedTemplates(
+  library: AccountTemplateLibrary,
+  received: readonly TemplateExportEntry[],
+  folder: readonly TemplateExportEntry[],
+): AccountTemplateLibrary {
+  const identity = (entry: TemplateExportEntry) => JSON.stringify([pathKey(entry.path), entry.contents]);
+  const delivered = new Set([...library.entries, ...received].map(identity));
+  const unsaved = parseTemplateEntries(folder).filter((entry) => !delivered.has(identity(entry)));
+  if (unsaved.length === 0) return library;
+  return {
+    revision: library.revision + 1,
+    entries: reconcileAccountTemplates([], library.entries, unsaved),
+  };
+}
+
 type TemplateSession = Readonly<{
   /** What this window last loaded or saved: the base its next save is compared with. */
   base: readonly TemplateExportEntry[];

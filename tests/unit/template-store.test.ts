@@ -19,6 +19,7 @@ import {
   strandedTemplates,
   templatePath,
 } from "../../app/renderer/template-store.js";
+import { parseTemplateEntries } from "../../app/shared/template-entries.js";
 import type { TemplateCandidate } from "../../app/renderer/template-format.js";
 import { EQUIPMENT_DIR, SKILLS_DIR, fakeFilesystem } from "./template-filesystem-fixture.js";
 
@@ -96,6 +97,14 @@ test("replacing the projection keeps a file no library can hold", async () => {
   });
   await replaceTemplateProjection(fs, []);
   assert.deepEqual([...fs.files.keys()], [`${SKILLS_DIR}/Unreadable.txt`, `${SKILLS_DIR}/notes.md`]);
+});
+
+test("one file whose name no library can hold does not stop the others from being saved", async () => {
+  const odd = `${SKILLS_DIR}/Bad\u0007name.txt`;
+  const fs = fakeFilesystem({ [odd]: SKILLS, [`${SKILLS_DIR}/Good.txt`]: OTHER_SKILLS });
+  assert.deepEqual(parseTemplateEntries(exportEntries(fs)), [{ path: "Skills/Good.txt", contents: OTHER_SKILLS }]);
+  await replaceTemplateProjection(fs, []);
+  assert.deepEqual([...fs.files.keys()], [odd], "and a launch leaves it in the folder");
 });
 
 test("publishing under a taken name writes nothing until the player decides", async () => {
