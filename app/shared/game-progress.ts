@@ -150,13 +150,14 @@ export function hasProgressBit(words: ProgressBits | null, mapId: number): boole
   return word !== undefined && ((word >>> (mapId & 31)) & 1) === 1;
 }
 
-function displayName(mapId: number): string {
+/** An area's name as players know it, without a technical suffix. */
+export function areaDisplayName(mapId: number): string {
   return travelDestination(mapId)?.name
     ?? guildWarsMapName(mapId).replace(/ (outpost|mission)$/iu, "");
 }
 
 function progressItem(
-  row: AreaRow | undefined, mapId: number, kind: ProgressItemKind, campaign: ProgressCampaignId, name = displayName(mapId),
+  row: AreaRow | undefined, mapId: number, kind: ProgressItemKind, campaign: ProgressCampaignId, name = areaDisplayName(mapId),
 ): ProgressItem {
   return Object.freeze({
     mapId,
@@ -353,7 +354,7 @@ export function progressTravelTarget(item: ProgressItem, inputs: ProgressInputs)
     : [item.mapId, ...MISSION_ENTRANCES.get(item.mapId) ?? []].find((mapId) => travelDestination(mapId) !== null
       && !isPvpTravelDestination(mapId) && hasProgressBit(unlocked, mapId));
   if (direct !== undefined) {
-    return Object.freeze({ mapId: direct, name: displayName(direct), nearest: false, here: direct === current });
+    return Object.freeze({ mapId: direct, name: areaDisplayName(direct), nearest: false, here: direct === current });
   }
   const from = item.position;
   if (from === null) return null;
@@ -389,7 +390,7 @@ export function questTravelTarget(quest: ActiveQuest, inputs: ProgressInputs): P
 
 /** The quest's map by name, as Travel and Progress name it. */
 export function questMapName(quest: ActiveQuest): string {
-  return displayName(quest.mapId);
+  return areaDisplayName(quest.mapId);
 }
 
 /**

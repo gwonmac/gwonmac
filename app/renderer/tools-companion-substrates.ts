@@ -112,11 +112,12 @@ function createObservation(capabilities: EnhancementCapabilities, program: Enhan
       | (capabilities.targetObservation ? COMPANION_FEATURE_BITS.targetObservation : 0),
     memoryNeeds: { snapshot: observeState, toolbox: foundation },
     activate: ({ core }) => ({
-      activeFeatures: () => any(targetDemand) ? COMPANION_FEATURE_BITS.targetObservation : 0,
+      activeFeatures: () => any(targetDemand) || program === "target-observer" ? COMPANION_FEATURE_BITS.targetObservation : 0,
       observer: {
         observeState,
         state: observeState ? {
-          enabled: () => any(stateDemand),
+          // The developer target run reads the published state; no Feature asks for it.
+          enabled: () => any(stateDemand) || program === "target-observer",
           update: (next) => {
             state = next;
             for (const consumer of stateConsumers) consumer(next);

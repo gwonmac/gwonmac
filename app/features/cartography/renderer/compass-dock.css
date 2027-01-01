@@ -311,3 +311,12 @@
   white-space: nowrap;
   pointer-events: none;
 }
+
+.compass-dock-route {
+  display: grid;
+  gap: 2px;
+}
+
+.compass-dock-route p:first-child:not(:only-child) {
+  color: var(--ui-text);
+}

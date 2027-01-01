@@ -53,7 +53,7 @@ describe("settings", () => {
       cartographyOverlayEnabled: false,
       cartographyGridEnabled: false,
       cartographyRouteEnabled: true,
-      cartographyQuestRouteEnabled: true,
+      cartographyFollowQuestEnabled: false,
       cartographyCompassGridEnabled: false,
       compassRangeIndicatorsEnabled: false,
       compassRangeEarshotEnabled: true,
@@ -84,7 +84,6 @@ describe("settings", () => {
       characterSwitchLevel: true,
       characterSwitchLocation: true,
       travelShortcuts: DEFAULT_SETTINGS.travelShortcuts,
-      targetReadout: false,
       shortcutOverrides: {},
       skillKeyBindings: [null, null, null, null, null, null, null, null],
       skillKeyLabelsEnabled: false,
@@ -104,7 +103,6 @@ describe("settings", () => {
       reminderAtEnd: true,
       reminderSound: false,
       alcoholTimerPosition: { corner: "top-left", x: 4, y: 58, locked: true },
-      targetReadoutPosition: null,
       compassButtonsShown: true,
       compassButtonsOffset: { x: 0, y: 0 },
       skillCooldownColor: { kind: "preset", preset: "red" },
@@ -420,7 +418,6 @@ describe("settings", () => {
     assert.throws(() => parseSettingsPatch({ nativeCursor: true }), AppError);
     for (const patch of [
       { lastUpdateCheckAt: 1_000 },
-      { targetReadout: true },
       { autoRelogAfterReload: true },
       { uiStyle: "obsidian" },
       { uiCustomTheme: DEFAULT_CUSTOM_UI_THEME },
@@ -495,7 +492,6 @@ describe("settings", () => {
       xunlaiStorage: false,
       travelPalette: false,
       travelShortcuts: DEFAULT_SETTINGS.travelShortcuts,
-      targetReadout: false,
     });
     assert.equal((await loadSettings(path)).uiTextSize, 150);
     assert.equal((await loadSettings(path)).renderScale, 1.5);
@@ -517,7 +513,7 @@ describe("settings", () => {
       "cartographyGridOpacity",
       "cartographyOverlayEnabled",
       "cartographyPresetLibrary",
-      "cartographyQuestRouteEnabled",
+      "cartographyFollowQuestEnabled",
       "cartographyRevealMode",
       "cartographyRouteEnabled",
       "cartographyWalkabilityOpacity",
@@ -571,8 +567,6 @@ describe("settings", () => {
       "skillCooldownOverlayEnabled",
       "skillKeyBindings",
       "skillKeyLabelsEnabled",
-      "targetReadout",
-      "targetReadoutPosition",
       "tradeChat",
       "tradeChatWindowPosition",
       "travelPalette",
@@ -627,7 +621,6 @@ describe("settings", () => {
       gwonmacTools: false,
       teamManagement: true,
       xunlaiStorage: false,
-      targetReadout: false,
       nativeCursor: true,
       touchMode: "translate",
       showDiagnostics: true,

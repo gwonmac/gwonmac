@@ -15,76 +15,19 @@ export type RoutePath = Readonly<{
   points: Float32Array;
   /** Cumulative length to each corner; the last entry is the whole length. */
   lengths: Float32Array;
-  /** False when the line ends on the ground nearest an unreachable target. */
+  /** False when the line ends on the ground nearest a target it cannot reach. */
   reached: boolean;
   /** Changes with every search, so painters repaint only for a new line. */
   version: number;
 }>;
 
-/** The target the player set: a point in game units on one map instance. */
-export type RouteTarget = Readonly<{ mapId: number; areaEpoch: number; x: number; y: number }>;
-
 /**
- * The point the player set, in continent map units. Every map of a continent
- * shares these units, so the target outlives travel to the next area.
+ * What to search: a point in game units on one map instance. A line that ends within `near` of it
+ * leads there; further away the rest has no walkable way.
  */
-export type RouteGoal = Readonly<{ continent: number; x: number; y: number }>;
+export type RouteTarget = Readonly<{ mapId: number; areaEpoch: number; x: number; y: number; near: number }>;
 
-/** Where the player is: one area of one continent, and its anchor in map units. */
-export type RouteArea = Readonly<{
-  continent: number; mapId: number; areaEpoch: number; worldAnchor: Readonly<{ x: number; y: number }>;
-}>;
-
-/**
- * The goal as this area's search target, or null when it no longer applies:
- * another continent forgets it.
- */
-export function routeTargetIn(goal: RouteGoal, area: RouteArea): RouteTarget | null {
-  if (goal.continent !== area.continent) return null;
-  return Object.freeze({
-    mapId: area.mapId, areaEpoch: area.areaEpoch,
-    x: (goal.x - area.worldAnchor.x) * GAME_UNITS_PER_MAP_UNIT,
-    y: (area.worldAnchor.y - goal.y) * GAME_UNITS_PER_MAP_UNIT,
-  });
-}
-
-/** A point in this area's game units as a goal in continent map units, the inverse of `routeTargetIn`. */
-export function routeGoalAt(point: Point, area: RouteArea): RouteGoal {
-  return Object.freeze({
-    continent: area.continent,
-    x: area.worldAnchor.x + point.x / GAME_UNITS_PER_MAP_UNIT,
-    y: area.worldAnchor.y - point.y / GAME_UNITS_PER_MAP_UNIT,
-  });
-}
-
-/** Whose target the route leads to: the point the player set, or the quest marker. */
-export type RouteKind = "own" | "quest";
-
-/** What the route leads to in one area, in both units. */
-export type RouteChoice = Readonly<{ target: RouteTarget; goal: RouteGoal; kind: RouteKind }>;
-
-/**
- * The player's own goal while it applies here; otherwise the quest marker,
- * which the client sets in the game units of the map the player is in, so it
- * counts only in that map. `own` is the goal to keep: another continent
- * forgets it.
- */
-export function routeChoice(
-  own: RouteGoal | null,
-  quest: Readonly<{ mapId: number; x: number; y: number }> | null,
-  area: RouteArea,
-): Readonly<{ own: RouteGoal | null; route: RouteChoice | null }> {
-  const target = own === null ? null : routeTargetIn(own, area);
-  if (own !== null && target !== null) return { own, route: Object.freeze({ target, goal: own, kind: "own" }) };
-  if (quest === null || quest.mapId !== area.mapId) return { own: null, route: null };
-  return { own: null, route: Object.freeze({
-    target: Object.freeze({ mapId: area.mapId, areaEpoch: area.areaEpoch, x: quest.x, y: quest.y }),
-    goal: routeGoalAt(quest, area),
-    kind: "quest",
-  }) };
-}
-
-/** A line in this area's game units as continent map units, like `routeGoalAt` for each corner. */
+/** A line in this area's game units as continent map units. */
 export function routeInMapUnits(points: Float32Array, worldAnchor: Readonly<{ x: number; y: number }>): Float32Array {
   const map = new Float32Array(points.length);
   for (let at = 0; at < points.length; at += 2) {
@@ -267,10 +210,14 @@ export function createRouteTracker(search: (target: RouteTarget) => CartographyR
           path = null; along = 0; failedAt = input.now;
           return null;
         }
-        const points = pullRoute(route);
-        if (path === null || !sameLine(path, points, route.reached)) {
+        const pulled = pullRoute(route);
+        const gap = Math.hypot(route.end.x - target.x, route.end.y - target.y);
+        const reached = route.reached || gap <= target.near;
+        // The last step into a doorway or onto a ledge belongs to the line.
+        const points = reached && gap > 1 ? Float32Array.of(...pulled, target.x, target.y) : pulled;
+        if (path === null || !sameLine(path, points, reached)) {
           version += 1;
-          path = routePath(points, route.reached, version);
+          path = routePath(points, reached, version);
         }
         along = routeProgress(path, input.player).along;
         return Object.freeze({ path, along });

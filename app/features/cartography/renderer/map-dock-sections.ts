@@ -24,6 +24,9 @@ type SectionOptions = Readonly<{
   document: Document;
   save(patch: RendererSettingsPatch): void;
   preview(key: MapOpacityKey, value: number | null): void;
+  /** Forgets the point the player set for the walking route. */
+  removePoint(): void;
+  followQuest(on: boolean): void;
 }>;
 
 function toggle(document: Document, label: string): HTMLButtonElement {
@@ -110,28 +113,59 @@ function gridSection(options: SectionOptions): GridDockSection {
   });
 }
 
-function routeSection(options: SectionOptions): CompassDockSection {
+/** What the walking route does now: the lines to read, and whether there is a point to remove. */
+export type RouteDockStatus = Readonly<{ words: readonly string[]; ownPoint: boolean }>;
+export type RouteDockSection = CompassDockSection & Readonly<{ setRoute(status: RouteDockStatus): void }>;
+
+function routeSection(options: SectionOptions): RouteDockSection {
   const { document } = options;
   const body = document.createElement("div");
-  const hint = document.createElement("p");
-  hint.className = "compass-dock-hint";
-  hint.textContent = "Right-click the Mission Map or World Map to set a target.";
+  const words = document.createElement("div");
+  words.className = "compass-dock-route";
+  words.setAttribute("role", "status");
+  const remove = toggle(document, "Remove point");
+  remove.hidden = true;
+  const follow = toggle(document, "Follow quest");
+  let following = false;
+  let shown = "";
+  remove.addEventListener("click", () => {
+    // The button leaves with the point, so the keyboard keeps its place on the next one.
+    follow.focus();
+    options.removePoint();
+  });
+  follow.addEventListener("click", () => options.followQuest(!following));
   const terrain = toggle(document, "Walkable terrain");
   const opacity = slider(options, "Terrain", "cartographyWalkabilityOpacity");
   let shaded = false;
   terrain.addEventListener("click", () => options.save({ cartographyOverlayEnabled: !shaded }));
-  body.append(hint, terrain, opacity.row);
+  body.append(words, remove, follow, terrain, opacity.row);
   return Object.freeze({
     id: "route",
     title: "Walking route",
     body,
     sync(settings: AppSettings) {
+      following = settings.cartographyFollowQuestEnabled;
+      follow.setAttribute("aria-pressed", String(following));
       shaded = settings.cartographyOverlayEnabled;
       terrain.setAttribute("aria-pressed", String(shaded));
       opacity.input.disabled = !shaded;
       opacity.sync(settings.cartographyWalkabilityOpacity);
     },
     close: opacity.close,
+    setRoute(status: RouteDockStatus) {
+      // Asked every frame; a screen reader hears only a change.
+      const next = status.words.join("\n");
+      if (next !== shown) {
+        shown = next;
+        words.replaceChildren(...status.words.map((text) => {
+          const line = document.createElement("p");
+          line.className = "compass-dock-hint";
+          line.textContent = text;
+          return line;
+        }));
+      }
+      if (remove.hidden === status.ownPoint) remove.hidden = !status.ownPoint;
+    },
   });
 }
 

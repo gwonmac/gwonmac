@@ -274,49 +274,6 @@ async function runTarget({ page }: { page: Page }) {
   return { method: "bounded-party-row", initial, acquired };
 }
 
-async function runTargetReadout({ page }: { page: Page }) {
-  const target = await runTarget({ page });
-  await page.waitForFunction(
-    () => {
-      const readout = window.gwCompanionRuntime?.readout;
-      const element = globalThis.document.getElementById("enhancement-target");
-      return typeof readout === "object"
-        && readout !== null
-        && "visible" in readout
-        && readout.visible === true
-        && element !== null
-        && globalThis.getComputedStyle(element).display !== "none";
-    },
-    null,
-    { timeout: 5_000, polling: 50 },
-  );
-  const presentation = await page.evaluate(() => {
-    const elements = [
-      ...globalThis.document.querySelectorAll("#enhancement-target"),
-    ];
-    const element = elements[0] ?? null;
-    const readout = window.gwCompanionRuntime?.readout;
-    return {
-      count: elements.length,
-      visible:
-        element !== null
-        && globalThis.getComputedStyle(element).display !== "none",
-      text: element?.textContent ?? "",
-      // What the runtime says it published, projected to the two fields the
-      // acceptance check compares against the DOM above. An absent field is
-      // reported as not-visible and an empty line, which is what the check
-      // already treated it as.
-      runtime: typeof readout === "object" && readout !== null
-        ? {
-            visible: "visible" in readout && readout.visible === true,
-            line: "line" in readout ? String(readout.line) : "",
-          }
-        : null,
-    };
-  });
-  return { ...target, presentation };
-}
-
 /**
  * A scenario that produced no evidence at all is a scenario that acquired no
  * target, so the absence is refused here rather than crashing the check.
@@ -650,30 +607,6 @@ export const SCENARIOS: Readonly<Record<string, LiveScenario>> = Object.freeze({
     run: runTarget,
     validate(result: { evidence?: Awaited<ReturnType<typeof runTarget>> }) {
       validateTargetAcquisition(result.evidence);
-    },
-  }),
-  "target-readout": Object.freeze({
-    tier: "automation",
-    program: "target-observer",
-    readiness: "observer",
-    run: runTargetReadout,
-    validate(result: { evidence?: Awaited<ReturnType<typeof runTargetReadout>> }) {
-      const evidence = result.evidence;
-      validateTargetAcquisition(evidence);
-      const expected =
-        `${Math.round(evidence.acquired.distance)} ${evidence.acquired.range}`;
-      if (
-        evidence.presentation.count !== 1
-        || evidence.presentation.visible !== true
-        || evidence.presentation.runtime?.visible !== true
-        || evidence.presentation.runtime.line !== expected
-        || !evidence.presentation.text.includes(
-          String(Math.round(evidence.acquired.distance)),
-        )
-        || !evidence.presentation.text.includes(evidence.acquired.range)
-      ) {
-        throw new Error("target readout did not render the acquired target");
-      }
     },
   }),
   "toolbox-foundation": Object.freeze({

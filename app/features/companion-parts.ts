@@ -24,7 +24,6 @@ export { default as reminders } from "./reminders/companion.js";
 export { default as resign } from "./resign/companion.js";
 export { default as skillCooldowns } from "./skill-cooldowns/companion.js";
 export { default as skillKeyLabels } from "./skill-key-labels/companion.js";
-export { default as targetReadout } from "./target-readout/companion.js";
 export { default as teamApply } from "./team-apply/companion.js";
 export { default as tools } from "./tools/companion.js";
 export { default as tradeChat } from "./trade-chat/companion.js";

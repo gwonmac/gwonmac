@@ -22,7 +22,7 @@ export default defineFeature({
   icon: "route",
   version: "1.0",
   settings: {
-    /** Walking route's switch. On by default: nothing draws until the player sets a target. Released apps stored it as a Maps layer. */
+    /** Walking route's switch. On by default: nothing draws until the player sets a point. Released apps stored it as a Maps layer. */
     cartographyRouteEnabled: featureSwitch(true, { rendererWritable: true, tools: true, keywords: "path navigate waypoint target keys shortcut hotkey keyboard" }),
     /** Show certified walkability on the native Compass and Mission Map. */
     cartographyOverlayEnabled: setting.boolean(false, {
@@ -34,15 +34,13 @@ export default defineFeature({
     }),
     /** Walkability veil and boundary strength, as a whole percentage. */
     cartographyWalkabilityOpacity: cartographyOpacity(55, "Walkable terrain opacity", "How strongly the terrain shade and its border show."),
-    /** Without the player's own target, lead the walking route to the active quest's marker. In
-     * development: a tester found it unpolished, so only development builds show it; its README
-     * lines wait in STAGED.md. */
-    cartographyQuestRouteEnabled: setting.boolean(true, {
-      stage: "dev",
-      hub: true,
+    /** Without the player's own point, lead to the active quest's marker. A new key: development
+     * builds stored `cartographyQuestRouteEnabled`, on by default, which nobody chose. */
+    cartographyFollowQuestEnabled: setting.boolean(false, {
+      ...MAP_LAYER,
       tools: true,
-      label: "Route to quest",
-      help: "Without your own target, the walking route leads to your active quest.",
+      label: "Follow quest",
+      help: "Leads to your active quest while you have no point of your own on the map.",
       keywords: "quest objective marker path",
     }),
   },

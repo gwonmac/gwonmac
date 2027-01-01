@@ -74,7 +74,7 @@ test("every relative ESM dependency reachable from a shipped entry point is pack
     packaged.has("/build/client/certification/local-client-verifier-process.js"),
     "the packaged utility verifier entry must ship beside its host",
   );
-  assert.ok(closure.has("/build/renderer/features/target-readout/renderer/enhancement-readout.js"));
+  assert.ok(closure.has("/build/renderer/features/alcohol-timer/renderer/alcohol-timer-overlay.js"));
   assert.ok(
     [...closure].some((file) =>
       file.startsWith("/build/renderer/launcher/assets/") && file.endsWith(".js")
@@ -297,11 +297,11 @@ test("the cursor remains required without a retired game-side setting", async ()
   assert.equal("nativeCursor" in DEFAULT_SETTINGS, false);
   assert.equal("nativeCursor" in parseSettings({ renderScale: 1 }), false);
   assert.equal("nativeCursor" in parseSettings({ nativeCursor: false }), false);
-  assert.equal(parseSettings({ targetReadout: true }).targetReadout, true);
+  assert.equal(parseSettings({ quickItemMove: true }).quickItemMove, true);
 
   assert.doesNotMatch(shippedText("/build/renderer/index.html"), /name="nativeCursor"/u);
   assert.doesNotMatch(
     shippedText("/build/renderer/index.html"),
-    /Guild Wars cursor|name="gwonmacTools"|name="targetReadout"/u,
+    /Guild Wars cursor|name="gwonmacTools"|name="quickItemMove"/u,
   );
 });

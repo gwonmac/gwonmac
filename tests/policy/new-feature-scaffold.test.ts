@@ -80,7 +80,7 @@ test("the scaffolded Feature keeps the contract as written", async () => {
 
 test("the scaffold refuses an id or kind it cannot use", () => {
   const refusals: readonly [Parameters<typeof newFeatureFiles>[0], string][] = [
-    [{ id: "targetReadout" }, "app/features/target-readout/ already exists; pick another id or change that Feature."],
+    [{ id: "callTarget" }, "app/features/call-target/ already exists; pick another id or change that Feature."],
     [{ id: "quick-note" }, `"quick-note" is not a Feature id: use camelCase letters and digits, starting with a lowercase letter, such as "quickNote".`],
     [{ id: "QuickNote" }, `"QuickNote" is not a Feature id: use camelCase letters and digits, starting with a lowercase letter, such as "quickNote".`],
     [{ id: "quickNote", kind: "mode" }, `--kind "mode" is not a card kind; use one of around, fight, party, chat, inventory (FEATURE_KINDS in app/features/define.ts).`],
@@ -113,10 +113,10 @@ const mistakes: readonly Mistake[] = [
   },
   {
     mistake: "an id another Feature has",
-    change: (files) => replace(files, "feature.ts", `id: "quickNote",`, `id: "targetReadout",`),
+    change: (files) => replace(files, "feature.ts", `id: "quickNote",`, `id: "callTarget",`),
     messages: [
-      `app/features/index.ts: FEATURES lists "targetReadout" more than once; each Feature has one line.`,
-      `${AT}feature.ts: id "targetReadout" does not match its folder; the folder for it is app/features/target-readout/.`,
+      `app/features/index.ts: FEATURES lists "callTarget" more than once; each Feature has one line.`,
+      `${AT}feature.ts: id "callTarget" does not match its folder; the folder for it is app/features/call-target/.`,
     ],
   },
   {

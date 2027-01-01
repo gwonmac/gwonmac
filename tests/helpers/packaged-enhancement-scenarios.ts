@@ -27,7 +27,7 @@ import {
   PRODUCT_RUNTIME_KEYS,
   TARGET_OFF_PRODUCT_CAPABILITIES,
   TOOLBOX_CONFIG_POINTER,
-  type ReadoutPageGlobals,
+  type ObserverPageGlobals,
   TARGET_ONLY,
   TOOLBOX_PROGRAM_CAPABILITIES,
   TOOLBOX_SNAPSHOT_POINTER,
@@ -45,7 +45,7 @@ const FEATURE_TOOLS_SETTINGS = Object.freeze(Object.fromEntries(TOOLS_SETTINGS
 
 async function clearProductionCompanion(page: Page): Promise<void> {
   await page.waitForFunction(() =>
-    document.querySelectorAll("#toolbox-foundation, #enhancement-target").length > 0
+    document.querySelectorAll("#toolbox-foundation").length > 0
     || typeof window.gwCursorState === "function");
   await page.evaluate(async () => {
     // The packaged fixture now reaches the real game renderer before these
@@ -59,7 +59,7 @@ async function clearProductionCompanion(page: Page): Promise<void> {
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
   });
   await page.waitForFunction(() =>
-    document.querySelectorAll("#toolbox-foundation, #enhancement-target").length === 0);
+    document.querySelectorAll("#toolbox-foundation").length === 0);
 }
 
 /**
@@ -87,7 +87,7 @@ async function standInForMainFacts(
   }, { capabilities, program });
 }
 
-async function installTargetReadout(
+async function installTargetObserver(
   page: Page,
   moduleBytes: Uint8Array,
   capabilities = TARGET_ONLY,
@@ -152,7 +152,7 @@ async function installTargetReadout(
       capabilities,
       "target-observer",
     );
-    if (!runtime) throw new Error("target readout did not install");
+    if (!runtime) throw new Error("target observer did not install");
 
     // This scenario exercises the target presentation lifecycle, not native
     // play-region discovery (the Toolbox scenario proves that separately).
@@ -160,7 +160,7 @@ async function installTargetReadout(
     // target consumer starts from the same precondition as a live tick.
     const playRegionPointer = allocations[3]?.pointer;
     if (playRegionPointer === undefined) {
-      throw new Error("target readout play-region allocation is missing");
+      throw new Error("target observer play-region allocation is missing");
     }
     const region = new DataView(
       memory.buffer,
@@ -188,19 +188,6 @@ async function installTargetReadout(
     globalThis.addEventListener("pagehide", () => {
       globalThis.clearInterval(regionHeartbeat);
     }, { once: true });
-    if (capabilities.targetObservation) {
-      await new Promise<void>((resolve, reject) => {
-        const deadline = performance.now() + 2_000;
-        const observe = () => {
-          if (runtime.readout !== null) resolve();
-          else if (performance.now() >= deadline) {
-            reject(new Error("target readout did not activate in PvE"));
-          } else requestAnimationFrame(observe);
-        };
-        requestAnimationFrame(observe);
-      });
-    }
-
     let sequence = 0;
     const publish = ({
       distance = 130.8,
@@ -210,7 +197,7 @@ async function installTargetReadout(
       sequence += 2;
       const snapshotPointer = allocations[1]?.pointer;
       if (snapshotPointer === undefined) {
-        throw new Error("target readout snapshot allocation is missing");
+        throw new Error("target observer snapshot allocation is missing");
       }
       const view = new DataView(memory.buffer, snapshotPointer, 64);
       view.setUint32(8, sequence - 1, true);
@@ -232,7 +219,7 @@ async function installTargetReadout(
       view.setUint32(60, target ? rangeBand : 0, true);
       view.setUint32(8, sequence, true);
     };
-    (globalThis as ReadoutPageGlobals).__targetReadoutFixture = {
+    (globalThis as ObserverPageGlobals).__targetObserverFixture = {
       allocations,
       freed,
       hookSlot,
@@ -247,7 +234,6 @@ async function installTargetReadout(
       globalRuntimeIsRuntime: window.gwCompanionRuntime === runtime,
       hook: hookSlot.value,
       installed: runtime.status,
-      readout: runtime.readout,
       runtimeFrozen: Object.isFrozen(runtime),
       runtimeKeys: Object.keys(runtime).sort(),
     };
@@ -261,10 +247,9 @@ async function installTargetReadout(
   });
 }
 
-export async function assertTargetReadoutLifecycle() {
-  const fixture = await launchPackaged("gw-packaged-target-readout-", {
+export async function assertTargetObserverLifecycle() {
+  const fixture = await launchPackaged("gw-packaged-target-observer-", {
     gwonmacTools: true,
-    targetReadout: true,
   });
   try {
     const resources: string[] = [];
@@ -279,7 +264,7 @@ export async function assertTargetReadoutLifecycle() {
     );
 
     assert.deepEqual(
-      await installTargetReadout(
+      await installTargetObserver(
         fixture.page,
         installableManifestModule(TARGET_ONLY),
       ),
@@ -293,20 +278,14 @@ export async function assertTargetReadoutLifecycle() {
         globalRuntimeIsRuntime: true,
         hook: ENHANCEMENT_BUILD.tableSlot + 1,
         installed: "installed",
-        readout: { visible: false, line: "" },
         runtimeFrozen: true,
         runtimeKeys: OBSERVER_RUNTIME_KEYS,
       },
     );
-    assert.equal(
-      await fixture.page.locator("#enhancement-target").count(),
-      1,
-      "installEnhancements did not mount the target readout",
-    );
-
     await fixture.page.evaluate(() =>
-      (globalThis as ReadoutPageGlobals).__targetReadoutFixture.publish());
-    await fixture.page.locator("#enhancement-target").waitFor({ state: "visible" });
+      (globalThis as ObserverPageGlobals).__targetObserverFixture.publish());
+    await fixture.page.waitForFunction(() =>
+      window.gwCompanionState?.status === "ready" && window.gwCompanionState.targetValid);
     // The observer program publishes the companion state globally — that is
     // the harness surface the live runner reads. Teardown below proves the
     // publication is withdrawn with the installation.
@@ -321,40 +300,16 @@ export async function assertTargetReadoutLifecycle() {
       { status: "ready", targetValid: true },
       "the observer program did not publish its observation",
     );
-    assert.equal(
-      await fixture.page.locator("#enhancement-target").innerText(),
-      "TARGET\n131\nAdjacent",
-    );
-
     await fixture.page.evaluate(() =>
-      (globalThis as ReadoutPageGlobals).__targetReadoutFixture.publish({
-        distance: 1_001.2,
-        rangeBand: 5,
-      }));
-    await fixture.page.waitForFunction(() => {
-      const readout = (globalThis as ReadoutPageGlobals)
-        .__targetReadoutFixture.runtime.readout;
-      return (
-        typeof readout === "object"
-        && readout !== null
-        && "line" in readout
-        && readout.line === "1001 Spellcast"
-      );
-    });
-    assert.equal(
-      await fixture.page.locator("#enhancement-target").innerText(),
-      "TARGET\n1001\nSpellcast",
-    );
-
-    await fixture.page.evaluate(() =>
-      (globalThis as ReadoutPageGlobals).__targetReadoutFixture.publish({
+      (globalThis as ObserverPageGlobals).__targetObserverFixture.publish({
         target: false,
       }));
-    await fixture.page.locator("#enhancement-target").waitFor({ state: "hidden" });
+    await fixture.page.waitForFunction(() =>
+      window.gwCompanionState?.status === "ready" && !window.gwCompanionState.targetValid);
 
     const disposed = await fixture.page.evaluate(() => {
       globalThis.dispatchEvent(new globalThis.Event("pagehide"));
-      const probe = (globalThis as ReadoutPageGlobals).__targetReadoutFixture;
+      const probe = (globalThis as ObserverPageGlobals).__targetObserverFixture;
       return {
         freed: [...probe.freed].sort((left, right) => left - right),
         hook: probe.hookSlot.value,
@@ -363,11 +318,6 @@ export async function assertTargetReadoutLifecycle() {
         tableEmpty: probe.table.get(probe.table.length - 1) === null,
       };
     });
-    assert.equal(
-      await fixture.page.locator("#enhancement-target").count(),
-      0,
-      "pagehide did not dispose the target readout",
-    );
     const targetSnapshotPointer = 0x11_010;
     const targetConfigPointer = targetSnapshotPointer + COMPANION_SNAPSHOT_BYTES;
     const targetPlayRegionPointer =
@@ -504,8 +454,6 @@ export async function assertCleanupSafetyGates() {
             tradeChatWindowPosition: null,
             xunlaiStorage: true,
             travelPalette: true,
-            targetReadout: false,
-            targetReadoutPosition: null,
             characterSwitchEnabled: true,
       resignEnabled: false,
       whispersEnabled: false,
@@ -513,7 +461,7 @@ export async function assertCleanupSafetyGates() {
             cartographyOverlayEnabled: false,
             cartographyGridEnabled: false,
             cartographyRouteEnabled: false,
-            cartographyQuestRouteEnabled: false,
+            cartographyFollowQuestEnabled: false,
             compassRangeIndicatorsEnabled: false,
             eliteSkillsEnabled: true,
             eliteMissionMapMarkers: "saved",
@@ -539,7 +487,7 @@ export async function assertCleanupSafetyGates() {
           });
         }, FEATURE_TOOLS_SETTINGS);
       }
-      await installTargetReadout(
+      await installTargetObserver(
         fixture.page,
         installableManifestModule(
           gate === "hook" || gate === "cursor-refresh"
@@ -551,7 +499,7 @@ export async function assertCleanupSafetyGates() {
           : TARGET_ONLY,
       );
       const result = await fixture.page.evaluate((failureGate) => {
-        const probe = (globalThis as ReadoutPageGlobals).__targetReadoutFixture;
+        const probe = (globalThis as ObserverPageGlobals).__targetObserverFixture;
         const reports: string[][] = [];
         const consoleError = console.error;
         console.error = (message?: unknown, detail?: unknown) => {
@@ -624,7 +572,6 @@ export async function assertCleanupSafetyGates() {
           cursorStatePublished: typeof window.gwCursorState === "function",
           freed: probe.freed,
           hook: probe.hookSlot.value,
-          readoutCount: document.querySelectorAll("#enhancement-target").length,
           reports,
           runtimeStatus: window.gwCompanionRuntime?.status ?? null,
           runtimeRetained: window.gwCompanionRuntime === probe.runtime,
@@ -639,7 +586,6 @@ export async function assertCleanupSafetyGates() {
           cursorStatePublished: false,
           freed: [0x11_050, 0x1000],
           hook: 0,
-          readoutCount: 1,
           reports: [["Companion cleanup failed during observer disposal"]],
           runtimeStatus: null,
           runtimeRetained: false,
@@ -650,7 +596,6 @@ export async function assertCleanupSafetyGates() {
       } else if (gate === "cursor-refresh") {
         assert.equal(result.cursorStatePublished, false);
         assert.equal(result.hook, 0);
-        assert.equal(result.readoutCount, 0);
         assert.deepEqual(result.reports, [[
           "Companion cleanup failed during cursor refresh disposal",
         ]]);
@@ -664,7 +609,6 @@ export async function assertCleanupSafetyGates() {
           cursorStatePublished: false,
           freed: [],
           hook: 0,
-          readoutCount: 0,
           reports: [["Companion cleanup failed during callback withdrawal"]],
           runtimeStatus: null,
           runtimeRetained: false,
@@ -677,7 +621,6 @@ export async function assertCleanupSafetyGates() {
           cursorStatePublished: true,
           freed: [],
           hook: ENHANCEMENT_BUILD.tableSlot + 1,
-          readoutCount: 0,
           reports: [["Companion cleanup could not disable dispatch"]],
           runtimeStatus: "installed",
           runtimeRetained: true,
@@ -925,8 +868,6 @@ export async function assertToolboxFoundationLifecycle() {
         tradeChatWindowPosition: null,
       xunlaiStorage: true,
       travelPalette: true,
-        targetReadout: false,
-        targetReadoutPosition: null,
         characterSwitchEnabled: true,
       resignEnabled: false,
       whispersEnabled: false,
@@ -934,7 +875,7 @@ export async function assertToolboxFoundationLifecycle() {
         cartographyOverlayEnabled: false,
         cartographyGridEnabled: false,
         cartographyRouteEnabled: false,
-        cartographyQuestRouteEnabled: false,
+        cartographyFollowQuestEnabled: false,
         compassRangeIndicatorsEnabled: false,
         eliteSkillsEnabled: true,
         eliteMissionMapMarkers: "saved",
@@ -1160,8 +1101,7 @@ export async function assertToolboxFoundationLifecycle() {
         globalRuntimeIsRuntime: window.gwCompanionRuntime === runtime,
         hook: readHook(),
         kernelSha256: runtime.kernelSha256,
-        readout: runtime.readout,
-        runtimeFrozen: Object.isFrozen(runtime),
+          runtimeFrozen: Object.isFrozen(runtime),
         runtimeKeys: Object.keys(runtime).sort(),
         storageConfigurations: [...storageConfigurations],
         travelConfigurations: [...travelConfigurations],
@@ -1313,7 +1253,6 @@ export async function assertToolboxFoundationLifecycle() {
     assert.equal(result.before.globalRuntimeIsRuntime, false);
     assert.equal(result.before.hook, ENHANCEMENT_BUILD.tableSlot + 1);
     assert.match(result.before.kernelSha256, /^[0-9a-f]{64}$/u);
-    assert.equal(result.before.readout, null);
     assert.equal(result.before.runtimeFrozen, true);
     assert.deepEqual(result.before.runtimeKeys, PRODUCT_RUNTIME_KEYS);
     const { snapshotReads, ...scalar } = result.before.scalar;
@@ -1539,8 +1478,6 @@ export async function assertRollbackAfterTablePublication() {
           tradeChatWindowPosition: null,
       xunlaiStorage: true,
       travelPalette: true,
-          targetReadout: false,
-          targetReadoutPosition: null,
           characterSwitchEnabled: true,
       resignEnabled: false,
       whispersEnabled: false,
@@ -1548,7 +1485,7 @@ export async function assertRollbackAfterTablePublication() {
           cartographyOverlayEnabled: false,
           cartographyGridEnabled: false,
           cartographyRouteEnabled: false,
-          cartographyQuestRouteEnabled: false,
+          cartographyFollowQuestEnabled: false,
           compassRangeIndicatorsEnabled: false,
           eliteSkillsEnabled: true,
           eliteMissionMapMarkers: "saved",
@@ -1617,9 +1554,6 @@ export async function assertRollbackAfterTablePublication() {
         replacementCursorStatePreserved:
           window.gwCursorState === replacementCursorState,
         runtime: window.gwCompanionRuntime,
-        readoutCount: globalThis.document.querySelectorAll(
-          "#enhancement-target",
-        ).length,
         replaced,
         replacementPreserved: table.get(tableSize - 1) === replacement,
         tableEmpty: table.get(tableSize - 1) === null,
@@ -1676,7 +1610,6 @@ export async function assertRollbackAfterTablePublication() {
       },
       replacementCursorStatePreserved: true,
       runtime: undefined,
-      readoutCount: 0,
       replaced: true,
       replacementPreserved: true,
       tableEmpty: false,

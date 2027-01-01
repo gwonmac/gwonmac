@@ -121,7 +121,6 @@ export async function runToolboxFoundation({ page }: AutomationContext) {
     "kernelSha256",
     "lastRenderUs",
     "programId",
-    "readout",
     "rejectedSnapshots",
     "renderP95Us",
     "snapshotReads",

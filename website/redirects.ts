@@ -12,6 +12,8 @@ export const redirects: Redirect[] = [
   // Progress and Team Apply became sections of the Feature they run with (2026-11).
   { from: '/docs/progress', to: '/docs/travel#progress' },
   { from: '/docs/team-apply', to: '/docs/build-library#team-apply' },
+  // Target Distance is gone; the page lists the Features that help in a fight (2027-01).
+  { from: '/docs/target-readout', to: '/docs/combat' },
   { from: '/docs/guides/install', to: '/docs/install' },
   { from: '/docs/guides/accounts', to: '/docs/accounts' },
   { from: '/docs/guides/play-guild-wars-on-mac', to: '/docs/play-guild-wars-on-mac' },

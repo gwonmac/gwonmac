@@ -1,6 +1,5 @@
 /**
- * Owns the one drag gesture that movable in-game panels and icons share: Target Distance,
- * the Compass dock, Alcohol Timer and the Whispers icon. An overlay is always draggable: a
+ * Owns the one drag gesture that movable in-game panels and icons share: the Compass dock, Alcohol Timer and the Whispers icon. An overlay is always draggable: a
  * press that travels a few pixels moves it live and commits once on release, and a press
  * that does not travel stays an ordinary click. Escape, pointer cancel and window blur
  * return it to where it started. Nothing here decides where an overlay may sit or how its

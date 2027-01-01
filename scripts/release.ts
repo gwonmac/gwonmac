@@ -163,7 +163,7 @@ const TECHNICAL_RECORD = "[Technical release record]";
 
 /**
  * A change to one option of a Feature starts with the option's setting key in brackets,
- * `- [cartographyQuestRouteEnabled] Leads to your quest.`, so it waits while the option has a
+ * `- [quickNoteSoundEnabled] Plays a sound.`, so it waits while the option has a
  * `stage` (docs/feature-contract.md#release-stages). The release that ships it drops the key.
  */
 const OPTION_CHANGE = /^\[([a-z][A-Za-z0-9]*)\]\s+/u;

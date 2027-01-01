@@ -2,7 +2,7 @@
  * The map engine in the game host: the Elite Skill Planner inside the native
  * maps, and the player state and live play region the Cartography stage reads,
  * while any map Feature is on (./shared/map-features.ts). Both follow the shared
- * snapshot and party feeds. While the walking route leads to the active quest,
+ * snapshot and party feeds. While the walking route follows the active quest,
  * it reads the quest's marker from `game.progress`. It provides the Elite Skill
  * Planner's link `findElite` for the Build Library.
  */
@@ -50,7 +50,7 @@ export default {
             // Each key is its map Feature's switch, so with the engine on it reads as that Feature on.
             const on = wanted();
             eliteMaps.update(on && settings.eliteSkillsEnabled);
-            if (on && settings.cartographyRouteEnabled && settings.cartographyQuestRouteEnabled) {
+            if (on && settings.cartographyRouteEnabled && settings.cartographyFollowQuestEnabled) {
               stopQuest ??= context.game.progress.subscribe(updateCartographyQuest);
             } else stopQuestRoute();
           },
