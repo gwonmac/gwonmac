@@ -155,6 +155,13 @@ export const BUILD_PHASES = [
     // Validates each kernel's fixed ABI, seals its digest into the loader the
     // renderer step emitted, and only then publishes it beside that loader.
     { name: "seal", command: process.execPath, args: ["scripts/kernels.mjs", "seal"] },
+    // The linker signs arm64 output ad hoc but leaves x86_64 output unsigned, and
+    // the ad-hoc signature of a local package does not cover code under Resources.
+    {
+      name: "sign",
+      command: "codesign",
+      args: ["--force", "--sign", "-", "build/native/host.node", "build/native/gw-dat-decode"],
+    },
   ],
 ];
 

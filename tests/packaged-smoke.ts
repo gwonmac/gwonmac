@@ -98,7 +98,8 @@ const { stdout: nativeArchitectures } = await execFileAsync("lipo", [
   "-archs",
   nativeAddon,
 ]);
-assert.equal(nativeArchitectures.trim(), process.arch);
+// lipo says x86_64 where Node.js says x64.
+assert.equal(nativeArchitectures.trim(), process.arch === "x64" ? "x86_64" : process.arch);
 await execFileAsync("codesign", ["--verify", "--strict", nativeAddon]);
 
 const asarText = (file: string) =>

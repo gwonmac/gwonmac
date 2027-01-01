@@ -215,6 +215,13 @@ describe("scripts/build.mjs owns both sealed kernel builds", () => {
   });
 });
 
+// Wrong behavior: an Intel build ships unsigned native code. CI runs on arm64, where the linker signs, so it cannot see it.
+it("scripts/build.mjs signs both native programs after they are linked", () => {
+  const outputs = ["host.node", "gw-dat-decode"];
+  for (const output of outputs) assert.ok(phaseOf("sign") > phaseOf(output));
+  assert.deepEqual(steps.find(({ name }) => name === "sign")!.args.slice(-2), outputs.map((output) => `build/native/${output}`));
+});
+
 /**
  * A project as `tsc` resolves it, read through the compiler rather than
  * `JSON.parse` so the `//` comments in these files stay legal and the paths are
