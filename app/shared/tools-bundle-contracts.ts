@@ -81,6 +81,8 @@ export type ToolsAppHandle = Readonly<{
 }>;
 
 export type ToolsAppMountOptions = Readonly<{
+  /** Where the window keeps its place and size: the `buildLibraryWindowPosition` setting. Absent, a move lasts until the view goes. */
+  placement?: FloatingWindowPlacementStore;
   readTemplates?: () => Promise<readonly { path: string; contents: string }[]>;
   initiallyVisible?: boolean;
   onVisibilityChange?: (visible: boolean) => void;

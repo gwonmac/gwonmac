@@ -1,7 +1,9 @@
 import { flushPromises } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
 import { unavailableParty } from "../../../shared/builds/live-party";
+import type { FloatingWindowPlacement, FloatingWindowPlacementStore } from "../../../shared/ui/window-placement";
 import { createDemoHost } from "./demo-host";
+import { mountToolsApp } from "./mount";
 import { workbench } from "./ToolsApp.test-fixture";
 
 describe("ToolsApp shell and library", () => {
@@ -21,6 +23,26 @@ describe("ToolsApp shell and library", () => {
         .map((option) => option.text()),
     ).toEqual(["Fight", "Guard", "Avoid"]);
     wrapper.unmount();
+  });
+
+  // Wrong behavior: only Trade kept its window after a reload (#304); the Build Library went back to its default place.
+  it("opens where the player left it and saves the next move", async () => {
+    const saved: FloatingWindowPlacement[] = [];
+    const placement: FloatingWindowPlacementStore = {
+      subscribe(listener) { listener({ left: 1, top: 1, width: 0.5, height: 0.5 }); return () => {}; },
+      save(next) { saved.push(next); },
+    };
+    const target = document.createElement("div");
+    document.body.append(target);
+    const app = mountToolsApp(target, { host: createDemoHost(), mode: "embedded", placement });
+    app.show();
+    await flushPromises();
+    const panel = target.querySelector<HTMLElement>(".tools-window")!;
+    expect([panel.style.left, panel.style.width]).toEqual([`${window.innerWidth / 2}px`, `${window.innerWidth / 2}px`]);
+    panel.querySelector(".ui-resize-grip")!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    app.dispose();
+    target.remove();
+    expect(saved).toHaveLength(1);
   });
 
   it("switches to builds and searches by skill name", async () => {

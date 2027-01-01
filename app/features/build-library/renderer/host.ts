@@ -14,7 +14,23 @@ import { exportEntries, publishSkillTemplate, templateFilesystem } from "../../.
 import { createTemplateFiles } from "../../../renderer/template-files.js";
 import { ensureToolsStylesheet } from "../../../renderer/tools-stylesheet.js";
 import { requireToolsApi } from "../../../renderer/tools-native-api.js";
+import { settingPlacement } from "../../../renderer/setting-placement.js";
+import { parseFloatingWindowPlacement } from "../../../shared/ui/window-placement.js";
 import { libraryFile } from "./library-file.js";
+
+/** Where the Build Library window sits and how large it is. */
+const libraryWindowPlacement = () => settingPlacement({
+  key: "buildLibraryWindowPosition",
+  parse: parseFloatingWindowPlacement,
+  settings: {
+    subscribe(listener) {
+      const changed = () => listener(window.gwToolsSettings());
+      changed();
+      window.addEventListener("gw:tools-settings", changed);
+      return () => window.removeEventListener("gw:tools-settings", changed);
+    },
+  },
+});
 
 async function publishTemplate(template: PublishableTemplate): Promise<PublishedTemplate | TemplateNameTaken> {
   const fs = templateFilesystem();
@@ -57,6 +73,7 @@ export async function startLibraryWindow(context: WindowContext<"buildLibrary">)
       ...(window.gwHub ? { hub: window.gwHub } : {}),
       nativeApi: native,
       initiallyVisible: false,
+      placement: libraryWindowPlacement(),
       onVisibilityChange,
       library: {
         file: libraryFile(),

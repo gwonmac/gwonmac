@@ -1,7 +1,7 @@
 /**
  * Shared drag, resize, and viewport fitting for independent in-game windows. An embedded window
- * keeps where the player put it in a placement store, its Feature's setting (Trade Chat,
- * Whispers); without one, a move lasts until the view goes.
+ * keeps where the player put it in a placement store, its Feature's setting (Build
+ * Library, Trade Chat, Whispers); without one, a move lasts until the view goes.
  */
 import {
   computed,
