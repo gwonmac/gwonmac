@@ -744,6 +744,8 @@ test.describe("renderer keyboard input", { tag: "@journey" }, () => {
         "keydown:KeyX",
         "keyup:KeyA",
         "keyup:KeyD",
+        // The player can bind movement to any key, so X ends with the others.
+        "keyup:KeyX",
       ]);
     } finally {
       await closeOffline(fixture);
