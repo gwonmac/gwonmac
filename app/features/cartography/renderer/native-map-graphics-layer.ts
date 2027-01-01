@@ -5,6 +5,7 @@
  * run the client's pending draws from our call, which must not wait for a file as the client can.
  */
 import { betweenClientFrames, clientFrameUnfinished } from "../../../renderer/client-frame.js";
+import { copyPixelsToNative } from "../../../renderer/native-pixels.js";
 import { disposeCartographyResources } from "./cartography-lifecycle.js";
 import { NATIVE_PUBLISH_BUSY } from "../../../shared/native-publish.js";
 import { CARTOGRAPHY_MAP_GRAPHICS_SURFACES, NATIVE_MAP_GRAPHICS_HEADER_BYTES, NATIVE_MAP_GRAPHICS_MAGIC,
@@ -101,13 +102,7 @@ export function createNativeMapGraphicsLayer(exports: WebAssembly.Exports, docum
       [magic, bytes, area, width, height, target.nextSerial, continent, count]
         .forEach((value, index) => header.setUint32(index * 4, value, true));
       floats.forEach((value, index) => header.setFloat32(floatOffset + index * 4, value, true));
-      // RGBA to BGRA, one pixel per step: a full map holds four million, and this runs inside a frame.
-      const input = new Uint32Array(pixels.buffer, pixels.byteOffset, pixels.length / 4);
-      const output = new Uint32Array(memory.buffer, region + pixelsAt, input.length);
-      for (let at = 0; at < input.length; at += 1) {
-        const pixel = input[at]!;
-        output[at] = (pixel & 0xff00ff00) | ((pixel & 0xff) << 16) | ((pixel >>> 16) & 0xff);
-      }
+      copyPixelsToNative(pixels, memory, region + pixelsAt);
       const result = target.publish(region, bytes);
       // Busy: the native renderer still holds the texture. Keep it and retry.
       if (result === 1) target.version = key;

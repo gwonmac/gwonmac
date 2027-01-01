@@ -270,6 +270,7 @@ test("Compass ranges keep their texture and retry while the native renderer hold
   const image = {canvas: new CanvasPeer() as unknown as HTMLCanvasElement, version: "1"};
   range.update(image, 7); range.update(image, 7);
   assert.equal(uploads, 2, "a busy publish is retried"); assert.equal(hides, 0, "a busy publish never hides the ranges");
+  assert.equal(canvases[0]?.reads, 1, "artwork is read back once, however long the renderer stays busy");
   assert.equal(canvases[0]?.options?.willReadFrequently, true, "the upload canvas is read back on the CPU");
   result = 1; range.update(image, 7); range.update(image, 7);
   assert.equal(uploads, 3); assert.equal(hides, 0);
