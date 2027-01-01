@@ -230,7 +230,7 @@ test("every character maps to an outline with its actual left bearing", () => {
   }
 });
 
-test("an unsupported font is refused once for its immutable client generation", async () => {
+test("a font read that failed is tried again for the next window", async () => {
   let reads = 0;
   const assets = new GameFontAssets({
     store: {
@@ -244,7 +244,7 @@ test("an unsupported font is refused once for its immutable client generation", 
 
   assert.equal(await assets.font(), null);
   assert.equal(await assets.font(), null);
-  assert.equal(reads, 1);
+  assert.equal(reads, 2);
   assert.equal(assets.refusal(), "read-or-format");
 });
 

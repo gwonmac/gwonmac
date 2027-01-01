@@ -131,7 +131,8 @@ existing proportional spacing adjustment for interface text.
 The local archive remains the source of truth. GWonMac does not commit, cache,
 package, or redistribute the game glyphs or the converted font. If the file is
 missing or ArenaNet changes its format, the request fails closed and the theme
-uses its existing Palatino-compatible serif fallback. Characters outside basic
+uses its existing Palatino-compatible serif fallback. A read that
+failed is tried again when the next game window asks. Characters outside basic
 ASCII also use that fallback.
 
 At startup, the native store scans chunk residency once. It updates the
