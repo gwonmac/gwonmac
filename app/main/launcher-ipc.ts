@@ -173,7 +173,7 @@ function settings(input: LauncherIpcInput) {
           defaultId: 1,
           cancelId: 1,
           message: "Reset all app settings?",
-          detail: "This resets launcher and game preferences, Features, shortcuts, custom map styles, and custom panel colors. Original textures will be selected. Accounts, saved logins, game files, imported texture packs, builds, templates, screenshots, and chat logs are kept.",
+          detail: "This resets launcher and game preferences, Features, shortcuts, custom map styles, custom panel colors, and account icons and colors. If Use Features is on, your Travel favourites and search phrases are reset too. Original textures will be selected. Accounts, saved logins, game files, imported texture packs, builds, templates, screenshots, and chat logs are kept.",
         });
         if (response !== 0) return;
         await orchestrator.resetSettings();

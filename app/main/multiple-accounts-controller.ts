@@ -436,7 +436,7 @@ export class MultipleAccountsController {
         cancelId: 1,
         message: `Permanently delete “${profile.name}”?`,
         detail:
-          "Its saved login, Guild Wars files, private templates, builds, and window state cannot be recovered. Shared libraries and Single Account data stay untouched.",
+          "Its saved login, Guild Wars files, private templates, builds, Elite Skills list, and window state cannot be recovered. Shared libraries and Single Account data stay untouched.",
       });
       if (response !== 0) return this.state();
 
