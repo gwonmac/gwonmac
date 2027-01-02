@@ -37,7 +37,7 @@ export default defineFeature({
   tool: { id: "elite-skills", keywords: "elite capture hunt boss" },
   hub: {
     command: "elite-skills", order: 9,
-    row: { detail: "Elite skills to capture, on the World Map", iconKind: "builds", action: "Adjust the planner", open: { featurePage: true } },
+    row: { detail: "Open the World Map, then Elite skills", iconKind: "builds", action: "Adjust the planner", open: { featurePage: true } },
   },
   /** The Build Library shows where an elite skill can be captured (app/features/cartography/shared/link.ts). */
   offers: ["findElite"],

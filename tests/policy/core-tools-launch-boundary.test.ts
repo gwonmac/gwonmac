@@ -97,6 +97,7 @@ test("the Core renderer graph cannot evaluate optional Tools implementation", ()
     "app/renderer/tools-host.ts",
     "app/features/travel/renderer/travel-palette.ts",
     "app/renderer/tools-stylesheet.ts",
+    "app/renderer/tools-bundle.ts",
   ]);
 });
 

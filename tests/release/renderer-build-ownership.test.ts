@@ -4,7 +4,7 @@
  * must resolve inside the renderer tree the package actually ships.
  */
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -64,6 +64,19 @@ test("the built harness keeps Emscripten's Module binding global", () => {
 test("shared renderer runtime modules belong to the renderer output", () => {
   assert.equal(existsSync(path.join(renderer, "shared/contracts.js")), true);
   assert.equal(existsSync(path.join(root, "build/shared/contracts.js")), true);
+});
+
+/**
+ * Vue bundles are imported through a variable, so neither TypeScript nor Rollup checks the path. The
+ * Elite Skill Planner kept its old one after a move and could not start for two betas.
+ */
+test("every Vue bundle a renderer module names exists next to it", () => {
+  const named = readdirSync(renderer, { recursive: true, encoding: "utf8" })
+    .filter((file) => file.endsWith(".js") && !/^(tools|settings|launcher)\//u.test(file))
+    .flatMap((file) => [...readFileSync(path.join(renderer, file), "utf8").matchAll(/["'](\.{1,2}\/[^"'\n]*-app\.js)["']/gu)]
+      .map((match) => ({ file, target: path.resolve(renderer, path.dirname(file), match[1]!) })));
+  assert.ok(named.length >= 3, "the scan found no bundle imports");
+  assert.deepEqual(named.filter(({ target }) => !existsSync(target)).map(({ file }) => file), []);
 });
 
 test("the packaged renderer contains only the Vue launcher surface", () => {

@@ -37,6 +37,7 @@
     'filesystem.persistenceFailed',
     'audio.resumeFailed',
     'pointerLock.failed',
+    'maps.plannerStartFailed',
     'snapshot.readFailed',
     'snapshot.cacheFailed',
     'graphics.programCacheSaturated',

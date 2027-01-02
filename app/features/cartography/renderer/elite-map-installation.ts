@@ -12,11 +12,11 @@ import { yearRoundMapId } from "../../../shared/festival-towns.js";
 import type { ToolboxObservation } from "../../../shared/builds/live-party.js";
 import type { EliteMapHandle } from "../../../shared/elite-map.js";
 import type { CompanionPlayRegionState } from "../../../renderer/companion-play-region-snapshot.js";
-import type { EmbeddedToolsBundle } from "../../../shared/tools-bundle-contracts.js";
 import { createCartographyContextReader } from "./context-observer.js";
 import { createCompassFrameReader, createMissionMapFrameReader, createWorldMapFrameReader } from "./frame-observer.js";
 import { createWorldMapAnchorReader } from "./world-map-anchor-observer.js";
 import { eliteMapSurfaces } from "./elite-map-projection.js";
+import { loadToolsBundle } from "../../../renderer/tools-bundle.js";
 import { ensureToolsStylesheet } from "../../../renderer/tools-stylesheet.js";
 import { requireToolsApi } from "../../../renderer/tools-native-api.js";
 import { createNonActivatingSurface, isolateFromGame } from "../../../renderer/non-activating-surface.js";
@@ -51,8 +51,7 @@ export function createEliteMapInstallation(options: {
     try {
       const canvas = document.getElementById("canvas");
       if (!(canvas instanceof HTMLCanvasElement)) return;
-      const specifier = "./tools/tools-app.js";
-      const bundle: EmbeddedToolsBundle<HTMLElement> = await import(specifier);
+      const bundle = await loadToolsBundle();
       if (disposed || !enabled) return;
       ensureToolsStylesheet(document);
       const root = document.createElement("div");
@@ -142,6 +141,8 @@ export function createEliteMapInstallation(options: {
     } catch (error) {
       app?.dispose(); app = null; remove?.(); cleanup = null;
       console.error("[maps] Elite Skills could not start", error);
+      // Nothing on screen shows this failure: the World Map only misses its button.
+      window.gwDiagnostics?.event("maps.plannerStartFailed", error);
     } finally { pending = false; }
   }
   /** Maps' link `findElite`: opens the planner on the skill, mounting it first when needed. */

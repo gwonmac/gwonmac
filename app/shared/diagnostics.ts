@@ -53,6 +53,7 @@ export const RENDERER_EVENTS = {
   "filesystem.persistenceFailed": { subsystem: "renderer", level: "error" },
   "audio.resumeFailed": { subsystem: "renderer", level: "warn" },
   "pointerLock.failed": { subsystem: "renderer", level: "warn" },
+  "maps.plannerStartFailed": { subsystem: "renderer", level: "error" },
   // A demand read the client was awaiting rejected — the failure mode behind
   // black textures. The count and timestamps tie a visual artifact report to
   // the reads that failed under it.
