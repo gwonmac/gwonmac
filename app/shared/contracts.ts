@@ -824,6 +824,8 @@ export interface CoreGwNativeApiBase {
   app: {
     showLauncher: Invoke<G["appShowLauncher"]>;
     openExternal: Invoke<G["appOpenExternal"]>;
+    /** A web page the official client asks for; main opens only the game's own sites. */
+    openGameLink: Invoke<G["appOpenGameLink"]>;
     /** Shows the launcher's Settings, at a section or control when given. */
     openSettings: Invoke<G["appOpenSettings"]>;
     requestQuit: Invoke<G["appRequestQuit"]>;

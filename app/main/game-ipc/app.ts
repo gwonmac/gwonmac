@@ -17,6 +17,7 @@ import { channel } from "../ipc-channel-registry.js";
 import { nothing, one, type Parser } from "../ipc-values.js";
 import { closeProfileWindow, requestGameQuit } from "../window.js";
 import { showQuitOrReloadGame } from "../window-menu.js";
+import { parseGameWebLink } from "../../shared/game-web-links.js";
 import type { GameHandlers, GameIpcInput } from "./part.js";
 
 const asGameReloadCause = one((value: unknown): GameReloadCause => {
@@ -42,6 +43,7 @@ export default ({ windows, host }: GameIpcInput) => ({
     appOpenExternal: channel(asExternalLinkKind, async (_win, kind) => {
       await shell.openExternal(EXTERNAL_URLS[kind]);
     }),
+    appOpenGameLink: channel(one(parseGameWebLink), (_win, url) => shell.openExternal(url)),
     appShowLauncher: channel(nothing, () => {
       host.revealLauncher();
     }),

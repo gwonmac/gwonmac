@@ -19,6 +19,7 @@ const CASES = {
   game: { actual: channelStrings([GAME_CHANNELS]), strings: [
     "gw:app:claimRelogIntent",
     "gw:app:openExternal",
+    "gw:app:openGameLink",
     "gw:app:openSettings",
     "gw:app:reloadGame",
     "gw:app:requestQuit",
