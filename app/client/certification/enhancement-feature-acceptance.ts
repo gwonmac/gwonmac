@@ -596,6 +596,20 @@ const FACT_RULES: Readonly<Record<EnhancementFact, FactRule>> = Object.freeze({
       ))
       && matchesProgressQuest(build.progressObservation?.quest),
   },
+  // The verifier proves every body; only indices and digests may differ.
+  vaultPages: {
+    independent: (build) => {
+      const candidate = build.vaultPages;
+      return candidate !== undefined && reviewedBuilds().some(({ vaultPages: expected }) =>
+        expected !== undefined
+        && isIndex(candidate.buttonClass)
+        && isIndex(candidate.scrollbarClass)
+        && candidate.stackPointerGlobal === expected.stackPointerGlobal
+        && isDeepStrictEqual(Object.keys(candidate.functions), Object.keys(expected.functions))
+        && Object.entries(expected.functions).every(([name, entry]) =>
+          matchesDerivedFunction(candidate.functions[name as keyof typeof expected.functions], entry)));
+    },
+  },
   // The verifier proves the module's memory-accessing code equals the
   // reviewed module's; the reviewed fields may not move.
   quickItemMove: {

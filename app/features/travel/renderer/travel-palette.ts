@@ -9,6 +9,7 @@ import type { TravelCommand, TravelGameState } from '../../../shared/travel-comm
 import type { EmbeddedToolsBundle } from '../../../shared/tools-bundle-contracts.js';
 import { matchHubRows, type HubRow, type HubSource, type HubViewMount } from '../../../shared/hub.js';
 import { featureOn } from '../../../renderer/feature-on.js';
+import { loadToolsBundle } from '../../../renderer/tools-bundle.js';
 import { ensureToolsStylesheet } from '../../../renderer/tools-stylesheet.js';
 import { askLeaveArea, leaveAreaCopy } from '../../../renderer/leave-area.js';
 import { requireToolsApi } from '../../../renderer/tools-native-api.js';
@@ -38,8 +39,7 @@ export function createTravelPalette(parent: HTMLElement, command: TravelCommand)
     if (app) return app;
     if (!loading) loading = (async () => {
       ensureToolsStylesheet(parent.ownerDocument);
-      const specifier = '../../../tools/tools-app.js';
-      const bundle: EmbeddedToolsBundle<HTMLElement> = await import(specifier);
+      const bundle = await loadToolsBundle();
       if (disposed) return;
       app = bundle.createHubTravel({ nativeApi: native, command, development: window.gwNative.init.development, hub,
         leaveArea: (place, leave) => askLeaveArea(hub, leaveAreaCopy('travel', place), leave), toolOn });

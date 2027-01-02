@@ -77,6 +77,7 @@ describe("Enhancement command transform", () => {
     whisperChat: false,
     chatPrint: false,
     progressObservation: false,
+    vaultPages: false,
     };
     const commandsOutput = transformEnhancementWasm(input, build, commandsOnly);
     const commandsExports = parseExports(sectionById(splitSections(commandsOutput), 7));
@@ -153,6 +154,7 @@ describe("Enhancement command transform", () => {
     whisperChat: false,
     chatPrint: false,
     progressObservation: false,
+    vaultPages: false,
         }),
         null,
         "a profile without local actions must not accept their manifest",
@@ -178,6 +180,7 @@ describe("Enhancement command transform", () => {
     whisperChat: false,
     chatPrint: false,
     progressObservation: false,
+    vaultPages: false,
       }),
       null,
       "manifest comparison must reject unexpected storage authority",
@@ -201,6 +204,7 @@ describe("Enhancement command transform", () => {
     whisperChat: false,
     chatPrint: false,
     progressObservation: false,
+    vaultPages: false,
       }),
       null,
       "manifest comparison must reject missing storage authority",
@@ -271,6 +275,7 @@ describe("Enhancement command transform", () => {
     whisperChat: false,
     chatPrint: false,
     progressObservation: false,
+    vaultPages: false,
     } as const;
     assert.equal(
       intersectEnhancementCapabilities(aliasesOnly, aliasesOnly).chatAliases,

@@ -57,6 +57,13 @@ import {
   resolveQuickItemMoveTransform,
 } from "./enhancement-quick-item-move-transform.js";
 import {
+  applyVaultPagesTransform,
+  reserveVaultPagesTypes,
+  resolveVaultPagesTransform,
+  VAULT_PAGES_WRAPPED,
+  vaultPagesGlobals,
+} from "./enhancement-vault-pages-transform.js";
+import {
   PROFESSION_TRACE_WORDS,
   professionTraceGlobals,
   type ProfessionTraceGlobals,
@@ -272,6 +279,13 @@ function resolveEnhancementTransform(
   const quickItemMoveResolution = resolveQuickItemMoveTransform({
     build,
     enabled: capabilities.quickItemMove,
+    resolveFunction: resolveHook,
+    bodyHash,
+    fail,
+  });
+  const vaultPagesResolution = resolveVaultPagesTransform({
+    build,
+    enabled: capabilities.vaultPages,
     resolveFunction: resolveHook,
     bodyHash,
     fail,
@@ -575,6 +589,14 @@ function resolveEnhancementTransform(
       name: "quick item quantity confirmation",
       functionIndex: quickItemMoveResolution.moveItem.localIndex + importCount,
     }] : []),
+    // Quick Item Move replaces the item page's callback first, and Vault Pages
+    // wraps the result. That one function is theirs together.
+    ...(vaultPagesResolution ? VAULT_PAGES_WRAPPED.filter((name) => name !== "itemPage"
+      || vaultPagesResolution.wrapped.itemPage.localIndex !== quickItemMoveResolution?.inventorySlot.localIndex
+    ).map((name) => ({
+      name: `vault pages ${name}`,
+      functionIndex: vaultPagesResolution.wrapped[name].localIndex + importCount,
+    })) : []),
   ];
   const roleByFunction = new Map<number, string>();
   for (const role of exclusiveRoles) {
@@ -645,6 +667,7 @@ function resolveEnhancementTransform(
     chatAliases,
     chatFiltering,
     quickItemMoveResolution,
+    vaultPagesResolution,
     skillResolution,
     preGameResolution,
     commands,
@@ -727,6 +750,7 @@ function assembleEnhancementTransform(
   const quickGlobals = capabilities.quickItemMove
     ? quickItemMoveGlobals(allocateGlobals(5))
     : null;
+  const vaultGlobals = capabilities.vaultPages ? vaultPagesGlobals(allocateGlobals(5)) : null;
   const traceGlobalBase = capabilities.teamApply
     ? allocateGlobals(PROFESSION_TRACE_WORDS)
     : 0;
@@ -804,6 +828,8 @@ function assembleEnhancementTransform(
     enabled: capabilities.quickItemMove,
     appendType,
   });
+
+  const vaultTypes = reserveVaultPagesTypes({ enabled: capabilities.vaultPages, appendType });
 
   const nextFunctionTypes = [...functionTypes];
   const nextBodies = [...bodies];
@@ -903,6 +929,16 @@ function assembleEnhancementTransform(
     });
     addedFunctionExports.push(...quickContribution.exports);
     quickItemMoveHandlerIndex = quickContribution.handlerIndex;
+  }
+  if (capabilities.vaultPages) {
+    addedFunctionExports.push(...applyVaultPagesTransform({
+      resolution: resolution.vaultPagesResolution ?? fail("Vault Pages resolution is missing"),
+      modifiersGlobal: quickGlobals?.modifiers ?? null,
+      globals: vaultGlobals ?? fail("Vault Pages globals are missing"),
+      types: vaultTypes ?? fail("Vault Pages function types are missing"),
+      nextBodies,
+      appendFunction,
+    }));
   }
   applyFeatureContributions(resolution, {
     nextBodies,

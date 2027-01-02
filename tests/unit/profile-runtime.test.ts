@@ -192,12 +192,13 @@ describe("Multiple Accounts runtime state", () => {
 
   it("maps every failure stage to bounded player-safe vocabulary", () => {
     assert.deepEqual(
-      ["preparing", "starting", "validating", "crashed", "unknown"].map(
+      ["preparing", "starting", "connecting", "validating", "crashed", "unknown"].map(
         (stage) => launchIssueForStage(stage as Parameters<typeof launchIssueForStage>[0]),
       ),
       [
         "profile-preparation",
         "window-startup",
+        "servers-unreachable",
         "client-validation",
         "renderer-crash",
         "unknown",

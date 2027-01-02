@@ -235,6 +235,14 @@ type ProgressQuestLookup = Readonly<{
   bodySha256: string;
 }>;
 
+/** What Vault Pages wraps (the first five) and calls in the storage window. */
+type VaultPagesFunction =
+  | "pageControl" | "createWindow" | "notifyWindow" | "layoutWindow" | "measureWindow"
+  | "isCompact" | "createFrame" | "styleFrame" | "childById" | "parentFrame"
+  | "isEnabled" | "isVisible" | "setVisible" | "measureFrame" | "placeFrame"
+  | "frameGeometry" | "setWidth" | "setHeight" | "resize" | "relayout" | "redraw" | "sendMessage"
+  | "setInput" | "scrollbarOwner" | "itemPage" | "materialsPage" | "drawSelection" | "notify";
+
 export interface KnownEnhancementBuild {
   /** Exact native icon draw ownership; independent of observation facts. */
   nativeHudRendering?: typeof NATIVE_HUD_RENDERING_PROOF;
@@ -623,6 +631,24 @@ export interface KnownEnhancementBuild {
     /** The button that opens an incoming trade offer; it exists only until then. */
     tradeViewFrameHash: number;
   }>;
+  /**
+   * The storage window's own functions and the frame helpers its pages are
+   * shown and placed with. Each exact body fixes the messages and child ids
+   * the transform uses.
+   */
+  vaultPages?: Readonly<{
+    stackPointerGlobal: number;
+    /** The function table slot of the client's text button. */
+    buttonClass: number;
+    /** The function table slot of the client's scrollbar. */
+    scrollbarClass: number;
+    functions: Readonly<Record<VaultPagesFunction, Readonly<{
+      functionIndex: number;
+      params: readonly string[];
+      results: readonly string[];
+      bodySha256: string;
+    }>>>;
+  }>;
   /** Exact reader and clock authority for player skill recharge timestamps. */
   skillCooldownObservation?: Readonly<{
     reader: Readonly<{
@@ -746,6 +772,7 @@ export function provedEnhancementCapabilities(
       && build.chatFiltering !== undefined && build.chatPrint !== undefined,
     progressObservation: playRegionObservation && observationBase
       && build.progressObservation !== undefined,
+    vaultPages: playRegionObservation && build.vaultPages !== undefined,
   });
 }
 

@@ -19,6 +19,7 @@ export type MultiProfileRuntimeState =
 export type AccountLaunchIssue =
   | "profile-preparation"
   | "window-startup"
+  | "servers-unreachable"
   | "client-validation"
   | "renderer-crash"
   | "unknown";

@@ -105,6 +105,7 @@ export const LOCAL_FEATURE_INVARIANTS = Object.freeze({
   resignAction: Object.freeze([...SHARED_FEATURE_INVARIANTS, "resign.native-chat-path"] as const),
   chatPrint: Object.freeze([...SHARED_FEATURE_INVARIANTS, "chat.print-validator"] as const),
   progressObservation: Object.freeze([...SHARED_FEATURE_INVARIANTS, "progress.field-accessors"] as const),
+  vaultPages: Object.freeze([...SHARED_FEATURE_INVARIANTS, "vault-pages.window-functions"] as const),
   chatAliases: Object.freeze([
     ...SHARED_FEATURE_INVARIANTS,
     "local.ui-dispatcher",
@@ -241,6 +242,8 @@ export interface LocalFeatureCertificateMap {
     & RequiredBuildFact<"playRegionObservation" | "gameThread" | "uiDispatcher" | "chatFiltering" | "chatPrint">;
   readonly progressObservation: Readonly<{ core: EnhancementProofCore }>
     & RequiredBuildFact<"playRegionObservation" | "observationBase" | "progressObservation">;
+  readonly vaultPages: Readonly<{ core: EnhancementProofCore }>
+    & RequiredBuildFact<"playRegionObservation" | "vaultPages">;
   readonly chatAliases: Readonly<{ core: EnhancementProofCore }>
     & RequiredBuildFact<"uiDispatcher" | "chatAliases">;
   readonly skillSlotGeometry: Readonly<{ core: EnhancementProofCore }>
@@ -492,6 +495,12 @@ export function localFeatureVerdictsForBuild(
       && build.uiDispatcher !== undefined && build.chatFiltering !== undefined && build.chatPrint !== undefined
     ? Object.freeze({ core, playRegionObservation: build.playRegionObservation, gameThread: build.gameThread,
         uiDispatcher: build.uiDispatcher, chatFiltering: build.chatFiltering, chatPrint: build.chatPrint }) : null;
+  const vaultPages = effective?.vaultPages && core !== null
+      && build?.playRegionObservation !== undefined && build.vaultPages !== undefined
+    ? Object.freeze({
+        core, playRegionObservation: build.playRegionObservation, vaultPages: build.vaultPages,
+      })
+    : null;
   const progressObservation = effective?.progressObservation && core !== null
       && build?.playRegionObservation !== undefined && build.observationBase !== undefined
       && build.progressObservation !== undefined
@@ -648,6 +657,10 @@ export function localFeatureVerdictsForBuild(
     chatPrint: featureVerdict<"chatPrint">(
       inputSha256, requested.chatPrint, chatPrint,
       failures.chatPrint, "chat.print-validator",
+    ),
+    vaultPages: featureVerdict<"vaultPages">(
+      inputSha256, requested.vaultPages, vaultPages,
+      failures.vaultPages, "vault-pages.window-functions",
     ),
     progressObservation: featureVerdict<"progressObservation">(
       inputSha256, requested.progressObservation, progressObservation,

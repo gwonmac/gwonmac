@@ -77,6 +77,7 @@ export const GAME_CHANNELS = {
   diagnosticsVisualSubmit: invoke<[value: VisualCaptureSubmission], void>("gw:diagnostics:visualSubmit"),
   diagnosticsCurrent: invoke<[], DiagnosticSummary>("gw:diagnostics:current"),
   appOpenExternal: invoke<[kind: ExternalLinkKind], void>("gw:app:openExternal"),
+  appOpenGameLink: invoke<[url: string], void>("gw:app:openGameLink"),
   hubAccountsGet: invoke<[], HubAccountsSnapshot>("gw:hub:accounts:get"),
   hubAccountOpen: invoke<[request: HubAccountRequest], void>("gw:hub:account:open"),
   appOpenSettings: invoke<[target?: SettingsTarget], void>("gw:app:openSettings"),

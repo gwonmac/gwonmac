@@ -7,11 +7,12 @@
  * same one its link uses. Applying a team reaches Team Apply's certified commands and "Find capture
  * locations" reaches Maps, through the links the manifest names.
  */
-import type { EmbeddedToolsBundle, PublishableTemplate, PublishedTemplate, TemplateNameTaken } from "../../../shared/tools-bundle-contracts.js";
+import type { PublishableTemplate, PublishedTemplate, TemplateNameTaken } from "../../../shared/tools-bundle-contracts.js";
 import { toolsUnavailableCopy } from "./tools-unavailable-copy.js";
 import type { WindowContext, WindowRunning } from "../../../renderer/window-part.js";
 import { exportEntries, publishSkillTemplate, templateFilesystem } from "../../../renderer/template-store.js";
 import { createTemplateFiles } from "../../../renderer/template-files.js";
+import { loadToolsBundle } from "../../../renderer/tools-bundle.js";
 import { ensureToolsStylesheet } from "../../../renderer/tools-stylesheet.js";
 import { requireToolsApi } from "../../../renderer/tools-native-api.js";
 import { settingPlacement } from "../../../renderer/setting-placement.js";
@@ -52,13 +53,9 @@ export async function startLibraryWindow(context: WindowContext<"buildLibrary">)
   };
   const native = requireToolsApi();
   ensureToolsStylesheet(host.ownerDocument);
-  // A build artifact, not a source module: vite writes it beside the renderer at package time.
-  // The specifier goes through a variable so the compiler does not resolve a file that only
-  // exists after the build step.
-  const specifier = "../../../tools/tools-app.js";
   try {
     const [bundle, session] = await Promise.all([
-      import(specifier) as Promise<EmbeddedToolsBundle<HTMLElement>>,
+      loadToolsBundle(),
       native.client.session(),
     ]);
     // Whether this session's client discovers templates written to its mount.

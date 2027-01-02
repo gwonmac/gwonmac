@@ -26,8 +26,8 @@ test("retains bounded generation evidence without paths or raw addresses", async
   const fileOutputDigest = sha256("file-output");
   const feature601Input = sha256("features-e01-input");
   const feature601DoubleClick = sha256("features-e01-double-click");
-  const featureAllInput = sha256("features-3fffff-input");
-  const featureAllDoubleClick = sha256("features-3fffff-double-click");
+  const featureAllInput = sha256("features-7fffff-input");
+  const featureAllDoubleClick = sha256("features-7fffff-double-click");
   const generation = sha256("generation");
   const commit = "a".repeat(40);
   const files = {
@@ -52,7 +52,7 @@ test("retains bounded generation evidence without paths or raw addresses", async
       outputSha256: feature601DoubleClick,
       enhancementInputSha256: fileOutputDigest,
     }, {
-      profile: "features-3fffff",
+      profile: "features-7fffff",
       inputSha256: featureAllInput,
       outputSha256: featureAllDoubleClick,
       enhancementInputSha256: fileOutputDigest,
@@ -73,7 +73,7 @@ test("retains bounded generation evidence without paths or raw addresses", async
       inputSha256: feature601Input,
       outputSha256: sha256("cartography-e01"),
     }, {
-      profile: "features-3fffff",
+      profile: "features-7fffff",
       inputSha256: featureAllInput,
       outputSha256: sha256("cartography-fff"),
     }],

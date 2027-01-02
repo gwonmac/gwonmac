@@ -111,10 +111,11 @@ never overwrites it. No panel opens by itself without a World Map.
 ## Map markers
 
 The World Map shows one marker for each skill of the open tab, at its suggested
-boss. An opened skill shows all its bosses and every spawn position. The Mission
-Map shows the unlearned skills of the current area that are on My list or belong
-to the character's classes, whatever the planner filters say, with a short list
-of them beside the map.
+boss. While My list is empty, it shows the skills of Find skills. An opened
+skill shows all its bosses and every spawn position. The Mission Map shows the
+unlearned skills of the current area that are on My list or belong to the
+character's classes, whatever the planner filters say, with a short list of them
+beside the map.
 
 Markers are skill icons without the client's built-in four-pixel rim. A gold
 frame marks My list; a heavier one marks the target, which is the opened boss or

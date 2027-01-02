@@ -58,6 +58,7 @@ type GwGameModule = {
   ): object;
   locateFile(path: string): string;
   dns: { resolve(name: string): Promise<string> };
+  browser: { open(url: unknown): void };
   secureStorage: {
     getCredentials(): Promise<
       import('../shared/contracts.js').StoredCredentials
@@ -814,6 +815,16 @@ Module = {
     async resolve(name) {
       log('dns.resolve', name);
       return native().dns.resolve(name);
+    },
+  },
+
+  // The wiki, help, store and account links in the game. The glue does nothing
+  // at all without this object. The address can hold a sign-in token: never log it.
+  browser: {
+    open(url) {
+      void native().app.openGameLink(String(url)).catch(() => {
+        log('[warn] the game asked for a web page that could not be opened');
+      });
     },
   },
 

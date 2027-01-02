@@ -2,6 +2,7 @@
  * The game client's network channels: DNS lookups, its TCP sockets, and the
  * socket events main pushes back to the window that owns the socket.
  */
+import { net } from "electron";
 import { errorCode, ValidationError } from "../../shared/errors.js";
 import type { SocketEvent } from "../../shared/contracts.js";
 import { GAME_CHANNELS } from "../../shared/ipc/game.js";
@@ -47,11 +48,12 @@ export default ({ sockets, windows }: GameIpcInput) => ({
     dnsResolve: channel(asString("dns name"), async (win, name) => {
       const lookup = startDnsResolveSpan(windows.requireDiagnosticOwnerForWindow(win));
       try {
-        const address = await resolveDns(name);
+        const address = await resolveDns(name, (url, init) => net.fetch(url, init));
         lookup.end({ status: "ok", code: null });
         return address;
       } catch (err) {
         lookup.end({ status: "error", code: errorCode(err) });
+        sockets.noteUnreachable(win.webContents.id);
         throw err;
       }
     }),

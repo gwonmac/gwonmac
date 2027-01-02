@@ -226,6 +226,7 @@ export function exposeGameBridge(extend?: (api: GameBridge) => void) {
     },
     app: {
       openExternal: (kind) => invoke("appOpenExternal", kind),
+      openGameLink: (url) => invoke("appOpenGameLink", url),
       showLauncher: () => invoke("appShowLauncher"),
       openSettings: (...target) => invoke("appOpenSettings", ...target),
       requestQuit: () => invoke("appRequestQuit"),

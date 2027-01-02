@@ -42,6 +42,7 @@ function generation(wasmPath: string, size: number): ClientGeneration {
         whisperChat: { status: "off" },
         chatPrint: { status: "off" },
         progressObservation: { status: "off" },
+        vaultPages: { status: "off" },
       },
     },
     transforms: {

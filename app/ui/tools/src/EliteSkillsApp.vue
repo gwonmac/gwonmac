@@ -201,7 +201,8 @@ const worldMarkers = computed(() => {
   // A selected skill shows every boss and every spot; a list shows one marker for each skill.
   if (open.value && selected.value !== null) return routes.value.bosses(selected.value).filter(on).flatMap((route) =>
     marked(route.location, route.location.points, route.location.id === targetId.value || hot.value.includes(route.location.id)));
-  const shownRoutes = cluster.value ?? (preferences.value.mode === "tracked" ? openList.value
+  // An empty list shows what Find skills does: a map without any marker looks broken.
+  const shownRoutes = cluster.value ?? (preferences.value.mode === "tracked" && openList.value.length ? openList.value
     : [...new Set([...found.value, ...(needle.value ? [] : openList.value)])]).map(best);
   return shownRoutes.filter(on).flatMap((route) => marked(route.location, route.location.points.slice(0, 1), false));
 });

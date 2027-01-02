@@ -61,6 +61,7 @@ const PARTY_ONLY: EnhancementCapabilities = Object.freeze({
     whisperChat: false,
     chatPrint: false,
     progressObservation: false,
+    vaultPages: false,
 });
 
 const EFFECT_ONLY: EnhancementCapabilities = Object.freeze({
@@ -86,6 +87,7 @@ const EFFECT_ONLY: EnhancementCapabilities = Object.freeze({
     whisperChat: false,
     chatPrint: false,
     progressObservation: false,
+    vaultPages: false,
 });
 
 describe("targeted Enhancement WebAssembly transform", () => {
@@ -352,6 +354,7 @@ describe("targeted Enhancement WebAssembly transform", () => {
     whisperChat: false,
     chatPrint: false,
     progressObservation: false,
+    vaultPages: false,
         },
       ),
       /capability profile is not certified/,

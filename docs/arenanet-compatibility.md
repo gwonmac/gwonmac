@@ -195,6 +195,9 @@ locator already meets the final relocation-resistant bar. At verifier ABI 10:
   whose memory code changed refuses Quick Item Move until a fact-only release
   records its digest. Its Feature page says it needs a GWonMac update
   for this Guild Wars build. Decided after a spike on 2026-11-21; and
+- Vault Pages needs the exact reviewed bodies of the storage window and of the
+  frame functions it calls; they may move, but not change. Only the client of
+  November 3, 2026 is reviewed, so older clients refuse it; and
 - friend observation accepts relocated functions and static addresses when all
   semantic relationships still reproduce. A role whose only other change is an
   assertion source line (the constant between a source-file string and a

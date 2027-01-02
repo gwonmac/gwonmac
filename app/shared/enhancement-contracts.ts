@@ -207,6 +207,15 @@ const CAPABILITY_DEFINITIONS = Object.freeze([
     configOwners: ["observation", "progress", "quest"],
     hooks: [],
   },
+  {
+    // Shows, hides and places the storage window's own pages. It reads no
+    // item and gains no command export.
+    id: "vaultPages",
+    requiresAll: ["playRegionObservation"],
+    requiresAny: [],
+    configOwners: [],
+    hooks: [],
+  },
 ] as const);
 for (const contract of CAPABILITY_DEFINITIONS) {
   Object.freeze(contract.requiresAll);
@@ -348,7 +357,7 @@ export const ENHANCEMENT_CAPABILITY_PRESETS = Object.freeze({
   // Developer-only session: exact player effects plus the already-certified
   // roster projection needed to correlate later party-effect evidence.
   effectObserver: capabilitiesFromMask(0xc204),
-  all: capabilitiesFromMask(0x3fffff),
+  all: capabilitiesFromMask(0x7fffff),
 });
 
 /** The two capability sets shipped by Core and Tools release launches. */

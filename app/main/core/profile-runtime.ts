@@ -218,6 +218,7 @@ export class LaunchDrain {
 export type ProfileLaunchStage =
   | "preparing"
   | "starting"
+  | "connecting"
   | "validating"
   | "crashed"
   | "unknown";
@@ -226,6 +227,7 @@ export function launchIssueForStage(stage: ProfileLaunchStage): AccountLaunchIss
   switch (stage) {
     case "preparing": return "profile-preparation";
     case "starting": return "window-startup";
+    case "connecting": return "servers-unreachable";
     case "validating": return "client-validation";
     case "crashed": return "renderer-crash";
     case "unknown": return "unknown";

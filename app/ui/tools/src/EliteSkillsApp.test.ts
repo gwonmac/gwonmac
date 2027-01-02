@@ -209,6 +209,14 @@ describe("Find skills", () => {
 });
 
 describe("My list", () => {
+  it("keeps the Find skills markers on the map while the list is empty", async () => {
+    const wrapper = await planner();
+    const found = ids(scene().world);
+    expect(found.length).toBeGreaterThan(0);
+    await button(wrapper, 'My list').trigger('click'); await flushPromises();
+    expect(ids(scene().world)).toEqual(found);
+    wrapper.unmount();
+  });
   it("numbers the stops, starts here, and moves on when the skill is captured", async () => {
     const api = host();
     await api.update({ characterKey: KEY, change: { kind: 'track', skillId: skillNamed('Barrage').id } });

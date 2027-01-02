@@ -106,7 +106,7 @@ const issueIntro = computed(() => {
                 <button class="secondary" @click="emit('external', 'bugReport')"><Github />Report Mac issue</button>
                 <button class="secondary" @click="emit('external', 'arenaNetSupport')">Report to ArenaNet <ExternalLink /></button>
               </div>
-              <p class="issue-help-note">To attach diagnostics, choose <strong>Help → Diagnostics → Export Recent Diagnostics…</strong> in a game window.</p>
+              <p class="issue-help-note">To attach diagnostics, choose <strong>Help → Diagnostics → Export Recent Diagnostics…</strong> in a game window. If the game does not open, choose <strong>Settings → Advanced → Open logs</strong>.</p>
             </div>
           </section>
 

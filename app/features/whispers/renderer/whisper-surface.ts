@@ -6,9 +6,10 @@
  */
 import { toggleHubWhispers, whisperFocusReturn } from './hub-whisper.js';
 import type { WhisperSession } from "../../../shared/whisper-session.js";
-import type { EmbeddedToolsBundle, WhispersMountOptions } from "../../../shared/tools-bundle-contracts.js";
+import type { WhispersMountOptions } from "../../../shared/tools-bundle-contracts.js";
 import type { ToolIntent, ToolLink } from "../../links.js";
 import { createNonActivatingSurface, isolateFromGame } from "../../../renderer/non-activating-surface.js";
+import { loadToolsBundle } from "../../../renderer/tools-bundle.js";
 import { ensureToolsStylesheet } from "../../../renderer/tools-stylesheet.js";
 
 /** `places` are where the icon and the panel keep their place (Whispers' settings); absent, a move lasts until the surface goes. */
@@ -54,8 +55,7 @@ export function createWhisperSurface(parent: HTMLElement, session: WhisperSessio
   root.addEventListener("pointerdown", () => surface.raise(), true);
   isolateFromGame(root);
   ensureToolsStylesheet(document);
-  const specifier = "../../../tools/tools-app.js";
-  void import(specifier).then((bundle: EmbeddedToolsBundle<HTMLElement>) => {
+  void loadToolsBundle().then((bundle) => {
     if (!disposed) app = bundle.mountWhispers(root, { session, toggle, ...places });
   }).catch(() => {
     if (disposed) return;

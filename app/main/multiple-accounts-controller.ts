@@ -714,10 +714,16 @@ export class MultipleAccountsController {
       });
       win.once("closed", releaseTexturePackGeneration);
       win.on("focus", () => this.options.windows.recordFocused(win));
-      await Promise.all([
-        this.waitForWindow(win),
-        waitForGamePresentation(win),
-      ]);
+      const rendererId = win.webContents.id;
+      try {
+        await Promise.all([
+          this.waitForWindow(win),
+          waitForGamePresentation(win),
+        ]);
+      } catch (error) {
+        if (this.options.windowHost.sockets.neverReachedServer(rendererId)) failureStage = "connecting";
+        throw error;
+      }
       if (windowRegistry.profileWindow(profileId) !== win || win.webContents.isDestroyed() || win.webContents.isCrashed()) {
         throw new Error("The account window stopped before startup completed");
       }
