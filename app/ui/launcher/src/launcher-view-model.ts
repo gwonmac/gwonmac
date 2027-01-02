@@ -16,6 +16,7 @@ function profileFailure(failure: LauncherProfileSummary["failure"]): string {
   switch (failure) {
     case "profile-preparation": return "Account files could not be prepared";
     case "window-startup": return "Game window did not open";
+    case "servers-unreachable": return "Could not reach the game servers";
     case "client-validation": return "Game client check failed";
     case "renderer-crash": return "Game window closed unexpectedly";
     default: return "Could not open this account";

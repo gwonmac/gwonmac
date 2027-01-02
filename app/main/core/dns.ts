@@ -9,6 +9,11 @@
  * hand-built UDP query exists to read that answer verbatim, not to route around
  * a slow resolver.
  *
+ * A proxy app in tunnel mode answers every name with a stand-in address from
+ * 198.18.0.0/15. The socket rules refuse that range, and the datacenter answer
+ * would be lost, so such an answer is not used: the name is asked again over
+ * HTTPS, which the proxy carries without changing it.
+ *
  * Every attempt that failed is accumulated and reported together, because
  * "DNS failed" without the list of resolvers tried is not diagnosable.
  */
@@ -18,9 +23,19 @@ import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { isIP } from "node:net";
 import { AllowlistError, AppError, ValidationError } from "../../shared/errors.js";
-import { ALLOWED_DOMAINS, allowedName } from "./allowlists.js";
+import { allowedName } from "./allowlists.js";
 
 const FALLBACK_DNS = ["1.1.1.1", "8.8.8.8"];
+
+export type DnsFetch = (url: string, init: RequestInit) => Promise<Response>;
+export type DnsLookup = (host: string) => Promise<string>;
+
+const systemLookup: DnsLookup = async (host) => (await dns.lookup(host, { family: 4 })).address;
+
+/** An address a proxy app hands out in place of the real one. */
+function isStandIn(address: string): boolean {
+  return /^198\.1[89]\./u.test(address);
+}
 
 export function normalizeDnsName(name: string): string {
   return name.toLowerCase().replace(/\.$/, "");
@@ -36,13 +51,7 @@ function skipName(data: Buffer, off: number): number {
   throw new AppError("dns_truncated", "truncated DNS name");
 }
 
-/** Minimal A-record query for the geodc 0.0.1.2 sentinel some resolvers reject. */
-export async function rawDnsQuery(
-  name: string,
-  server: string,
-  timeoutMs = 3000,
-): Promise<string> {
-  const qid = randomBytes(2).readUInt16BE(0);
+function buildQuery(name: string, qid: number): Buffer {
   const labels = name.replace(/\.$/, "").split(".");
   const parts: Buffer[] = [Buffer.alloc(12)];
   parts[0]!.writeUInt16BE(qid, 0);
@@ -53,7 +62,17 @@ export async function rawDnsQuery(
     parts.push(Buffer.from([buf.length]), buf);
   }
   parts.push(Buffer.from([0, 0, 1, 0, 1]));
-  const query = Buffer.concat(parts);
+  return Buffer.concat(parts);
+}
+
+/** Minimal A-record query for the geodc 0.0.1.2 sentinel some resolvers reject. */
+export async function rawDnsQuery(
+  name: string,
+  server: string,
+  timeoutMs = 3000,
+): Promise<string> {
+  const qid = randomBytes(2).readUInt16BE(0);
+  const query = buildQuery(name, qid);
 
   const data = await new Promise<Buffer>((resolve, reject) => {
     const s = createSocket("udp4");
@@ -73,7 +92,24 @@ export async function rawDnsQuery(
     });
     s.send(query, 53, server);
   });
+  return readAddress(data, qid);
+}
 
+/** The same query over HTTPS (RFC 8484), which asks for id 0. */
+async function httpsDnsQuery(name: string, server: string, fetch: DnsFetch): Promise<string> {
+  const response = await fetch(`https://${server}/dns-query`, {
+    method: "POST",
+    headers: { "content-type": "application/dns-message", accept: "application/dns-message" },
+    body: new Uint8Array(buildQuery(name, 0)),
+    credentials: "omit",
+    redirect: "error",
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!response.ok) throw new AppError("dns_bad_reply", `DNS over HTTPS answered ${response.status}`);
+  return readAddress(Buffer.from(await response.arrayBuffer()), 0);
+}
+
+function readAddress(data: Buffer, qid: number): string {
   if (data.length < 12 || data.readUInt16BE(0) !== qid) {
     throw new AppError("dns_bad_reply", "bad DNS reply");
   }
@@ -108,7 +144,8 @@ async function systemResolvers(): Promise<string[]> {
 
 export async function resolveDns(
   name: string,
-  domains: readonly string[] = ALLOWED_DOMAINS,
+  fetch: DnsFetch,
+  lookup: DnsLookup = systemLookup,
 ): Promise<string> {
   if (typeof name !== "string" || !name.trim()) {
     throw new ValidationError("dns name must be a non-empty string");
@@ -117,16 +154,31 @@ export async function resolveDns(
   if (isIP(host)) {
     throw new ValidationError(`IP literal refused as DNS name: ${host}`);
   }
-  if (!allowedName(host, domains)) {
+  if (!allowedName(host)) {
     throw new AllowlistError(`dns name not allowed: ${name}`);
   }
 
   const tried: string[] = [];
+  let standIn = false;
   try {
-    const r = await dns.lookup(host, { family: 4 });
-    return r.address;
+    const address = await lookup(host);
+    if (!isStandIn(address)) return address;
+    standIn = true;
+    tried.push("lookup:stand-in address");
   } catch (e) {
     tried.push(`lookup:${e instanceof Error ? e.message : String(e)}`);
+  }
+
+  // Plain queries would meet the same proxy, so a stand-in goes to HTTPS only.
+  if (standIn) {
+    for (const server of FALLBACK_DNS) {
+      try {
+        return await httpsDnsQuery(host, server, fetch);
+      } catch (e) {
+        tried.push(`https ${server}:${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+    throw new AppError("dns_failed", tried.join("; "));
   }
 
   const servers = [...(await systemResolvers()), ...FALLBACK_DNS];

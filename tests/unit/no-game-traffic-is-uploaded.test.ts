@@ -130,6 +130,18 @@ describe("no game traffic is uploaded: the only reachable destination", () => {
     assert.equal(sockets.size(), 0);
   });
 
+  it("tells the launcher when a game window never reached a server, and not once it did", async () => {
+    const { sockets, socket } = manager();
+    assert.equal(sockets.neverReachedServer(1), false);
+    await assert.rejects(sockets.connect(1, "198.18.0.23:6112"));
+    assert.equal(sockets.neverReachedServer(1), true);
+    assert.equal(sockets.neverReachedServer(2), false);
+    await sockets.connect(1, "203.0.113.10:6112");
+    socket.open();
+    sockets.noteUnreachable(1);
+    assert.equal(sockets.neverReachedServer(1), false);
+  });
+
   it("opens an allowed destination at exactly the address it was given", async () => {
     for (const port of [6112, 80, 443]) {
       const { sockets, attempts } = manager();

@@ -379,7 +379,10 @@ crosses the preload boundary. Cost must scale with the packet length, not with
 the size of WASM memory that backs the original view.
 
 DNS accepts only approved ArenaNet and Guild Wars names. The main process owns
-the official client's required datacenter fallback.
+the official client's required datacenter fallback. A proxy app in tunnel mode
+can answer with a stand-in address (198.18.0.0/15). The socket rules refuse that
+range, so main asks for the real address over HTTPS and the rules stay as they
+are. Game sockets do not use the macOS proxy setting; only a tunnel carries them.
 
 The shared ArenaNet request ceiling (`ARENANET_REQUEST_CEILING`) bounds the app's
 own downloads: the client patch and chunk store, and the skill catalogue. Game

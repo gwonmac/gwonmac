@@ -144,6 +144,8 @@ export class SocketManager {
   private readonly sockets = new Map<number, OwnedSocket>();
   private readonly byOwner = new Map<number, Set<number>>();
   private readonly queuedByOwner = new Map<number, number>();
+  /** Owners whose connections all failed so far; kept after the owner is gone, for the launcher's message. */
+  private readonly reach = new Map<number, "opened" | "failed">();
   private nextId = 1;
   private activeWrites = 0;
   private readonly emit: SocketEventSink;
@@ -164,7 +166,13 @@ export class SocketManager {
   }
 
   async connect(ownerId: number, destination: string): Promise<number> {
-    const parsed = this.validateDestination(destination);
+    let parsed: ReturnType<SocketDestinationValidator>;
+    try {
+      parsed = this.validateDestination(destination);
+    } catch (error) {
+      this.noteUnreachable(ownerId);
+      throw error;
+    }
     const owned = this.byOwner.get(ownerId);
     if (owned && owned.size >= MAX_SOCKETS_PER_OWNER) {
       throw new AllowlistError(`socket limit ${MAX_SOCKETS_PER_OWNER} reached`);
@@ -209,6 +217,7 @@ export class SocketManager {
       clearTimeout(timer);
       if (entry.closed) return;
       entry.opened = true;
+      this.reach.set(ownerId, "opened");
       this.metrics?.count("socket.opened", 1, ownerId);
       this.metrics?.observe(
         "socket.connect",
@@ -232,6 +241,7 @@ export class SocketManager {
     socket.on("error", (err) => {
       clearTimeout(timer);
       if (entry.closed) return;
+      this.noteUnreachable(ownerId);
       this.emit(ownerId, {
         type: "error",
         socketId: id,
@@ -306,6 +316,16 @@ export class SocketManager {
       entry.socket.destroy();
       this.finish(entry, "owner");
     }
+  }
+
+  /** A name or address this owner needed did not answer. */
+  noteUnreachable(ownerId: number): void {
+    if (!this.reach.has(ownerId)) this.reach.set(ownerId, "failed");
+  }
+
+  /** True when this owner tried to reach a game server and never did. */
+  neverReachedServer(ownerId: number): boolean {
+    return this.reach.get(ownerId) === "failed";
   }
 
   size(ownerId?: number): number {
@@ -402,6 +422,7 @@ export class SocketManager {
   }
 
   private fail(entry: OwnedSocket, code: SocketFailureCode): void {
+    this.noteUnreachable(entry.ownerId);
     this.emit(entry.ownerId, {
       type: "error",
       socketId: entry.id,

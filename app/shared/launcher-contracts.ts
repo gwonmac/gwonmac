@@ -183,7 +183,7 @@ export interface LauncherProfileSummary {
   readonly archived: boolean;
   readonly state: "ready" | "queued" | "opening" | "checking" | "running" | "failed";
   readonly appearance: LauncherProfileAppearance;
-  readonly failure?: "profile-preparation" | "window-startup" | "client-validation" | "renderer-crash" | "unknown";
+  readonly failure?: "profile-preparation" | "window-startup" | "servers-unreachable" | "client-validation" | "renderer-crash" | "unknown";
 }
 
 export type LauncherBackgroundDownload =
