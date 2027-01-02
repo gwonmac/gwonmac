@@ -47,6 +47,13 @@ const standsOn = (base: number, callBase: number): Uint8Array => concat(
   localGet(1), i32Load(12), i32Const(base), i32Store(0), op(0x0f, 0x0b),
   localGet(0), localGet(1), localGet(2), call(callBase), op(0x0b),
 );
+/** Writes each parameter to fixed low memory the client leaves alone. */
+const recorded = (address: number, parameters: number): Uint8Array => concat(
+  uleb(0), ...Array.from({ length: parameters }, (_, index) =>
+    concat(i32Const(address + index * 4), localGet(index), i32Store(0))), op(0x0b),
+);
+const SAVED_PAGE = 64;
+const SELECTION = 96;
 const constant = (value: number): Uint8Array => concat(uleb(0), i32Const(value), op(0x0b));
 const nothing = concat(uleb(0), op(0x0b));
 const trap = concat(uleb(0), op(0x00, 0x0b));
@@ -54,7 +61,8 @@ const trap = concat(uleb(0), op(0x00, 0x0b));
 async function prepare() {
   assert.ok(process.env.GW_CLIENT_WASM, "GW_CLIENT_WASM must name the real Gw.jspi.wasm artifact");
   const official = new Uint8Array(await readFile(process.env.GW_CLIENT_WASM));
-  const capabilities = enhancementCapabilitiesForProfile("features-400200");
+  // With Quick Item Move, which wraps the same item page and reads the chosen one.
+  const capabilities = enhancementCapabilitiesForProfile("features-402600");
   assert.ok(capabilities);
   const verification = verifyLocalClientBytes(official, capabilities);
   assert.equal(verification.status, "proved");
@@ -73,7 +81,6 @@ const ENGINE = {
   frameAddress: ["4cba034e1e172a61e2fecbe50655b929568b4b6d316073338b376ce5690ae8e7", ["i32"], ["i32"]],
   defaultSize: ["30d79b50b652b58561123c9990cb3d15206361b7204d9a491d309a821a01894b", ["i32", "i32", "i32"], []],
   wheel: ["de0923f80a4509b5519a654f92d06ef7ad4c7e2d0092d80fdbc121eea447d74e", ["f32"], []],
-  notify: ["99ff58425de55336afe7868080951a47959b797e041a16a1bd604e6fbec38470", ["i32", "i32", "i32", "i32"], []],
 } as const;
 
 type Rect = Readonly<{ x: number; y: number; width: number; height: number }>;
@@ -86,6 +93,8 @@ async function startClient(options: Readonly<{ width: number; height: number; pa
   const create = functions.createWindow.functionIndex;
   const slots = enhancementTableSlotFunctions(sectionById(splitSections(input), 9));
   const classBody = (slot: number | undefined) => slots.get(slot!)!;
+  const transformed = wasmEvidence(output)!.moduleView();
+  const wrappedBody = (index: number) => orderedCallees(transformed, index)[0]!;
   // The reviewed creator names its classes and its account readers in this order.
   const classes = staticOperands(shape, create);
   const calls = orderedCallees(shape, create);
@@ -95,7 +104,12 @@ async function startClient(options: Readonly<{ width: number; height: number; pa
     [calls[3]!, constant(0b111)], [calls[4]!, constant(options.panes ?? 9)], // panes the account may use
     [calls[6]!, constant(0)], [calls[7]!, constant(1)], [calls[10]!, constant(0)],
     [calls[22]!, nothing], [calls[25]!, constant(0)],
-    [classBody(classes[6]), sized(PAGE)], [classBody(classes[8]), sized({ width: 208, height: 244 })],
+    // The Feature wraps both kinds of page, so the stand-in goes behind the wrapper.
+    [wrappedBody(classBody(classes[6])), sized(PAGE)],
+    [wrappedBody(classBody(classes[8])), sized({ width: 208, height: 244 })],
+    // The client saves the page a tab selects; Quick Item Move reads it back.
+    [orderedCallees(shape, functions.notifyWindow.functionIndex)[0]!, recorded(SAVED_PAGE, 2)],
+    [functions.drawSelection.functionIndex, recorded(SELECTION, 2)],
     [classBody(classes[9]), nothing], [classBody(classes[10]), sized({ width: 150, height: 24 })],
     [classBody(buttonClass), sized(BUTTON)],
     // The scrollbar keeps the client's own logic; its skin loads pictures.
@@ -203,6 +217,28 @@ async function startClient(options: Readonly<{ width: number; height: number; pa
         game.test_wheel!(movement);
         return read();
       },
+      /** Presses and releases on a slot of a page, as the slot reports it. */
+      clickSlot: (page: number, modifiers = 0) => {
+        game.enhancement_quick_item_move_modifiers!(modifiers);
+        const target = game.test_childById!(pages, page);
+        const slot = game.test_childById!(target, 2) || game.test_createFrame!(target, 0, 2, buttonClass, 0, 0);
+        game.test_notify!(slot, page === MATERIALS ? 7 : 8, 0, 0);
+        return read();
+      },
+      savedPage: () => memory().getInt32(SAVED_PAGE + 4, true),
+      /** The pages that draw the client's selection frame, with its rectangle. */
+      marked: () => Array.from({ length: 15 }, (_, id) => id).flatMap((id) => {
+        const target = game.test_childById!(pages, id);
+        if (!visible(target)) return [];
+        const view = memory();
+        view.setInt32(SELECTION, 0, true);
+        [target, 8].forEach((value, index) => view.setInt32(scratch + index * 4, value, true));
+        const draw = game.malloc!(64);
+        view.setInt32(draw, 32, true);
+        [0, 0, PAGE.width, PAGE.height].forEach((value, index) => memory().setFloat32(draw + 28 + index * 4, value, true));
+        game[id === MATERIALS ? "test_materialsPage" : "test_itemPage"]!(scratch, draw, 0);
+        return memory().getInt32(SELECTION, true) === target ? [id] : [];
+      }),
       click: (id: number) => { game.test_notify!(child(id), CLICKED, 0, 0); return read(); },
       select: (id: number) => { game.test_sendMessage!(pages, 93, id, 0); return read(); },
     };
@@ -353,4 +389,26 @@ test("A grid that fits has no scrollbar", async () => {
   const expanded = vault.click(EXPAND);
   assert.equal(expanded.parts[SCROLLBAR], undefined);
   assert.deepEqual(vault.wheel(-120, 5), expanded);
+});
+
+test("A plain click on a page makes it the one Ctrl-click stores into", async () => {
+  const game = await startClient(MACBOOK);
+  game.configure(1);
+  const vault = game.open();
+  vault.clickSlot(3);
+  assert.deepEqual(vault.marked(), [], "one page needs no mark");
+  vault.select(1);
+  const expanded = vault.click(EXPAND);
+  assert.deepEqual(vault.marked(), [1]);
+  for (const page of [3, 0, MATERIALS, 4]) {
+    assert.deepEqual(vault.clickSlot(page), expanded, "nothing moves");
+    assert.equal(vault.savedPage(), page);
+    assert.deepEqual(vault.marked(), [page]);
+  }
+  // A click with Ctrl or Shift held is a shortcut for the item.
+  vault.clickSlot(2, 1);
+  assert.deepEqual([vault.savedPage(), vault.marked()], [4, [4]]);
+  const after = vault.click(COLLAPSE);
+  assert.deepEqual(after.pages.map(({ id }) => id), [4]);
+  assert.deepEqual(vault.marked(), []);
 });

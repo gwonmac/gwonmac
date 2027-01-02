@@ -64,8 +64,9 @@ behind ([renderer and Hub](../app/ui/tools/src/feature-parts-stop-leaves-nothing
 [main](../tests/unit/feature-main-parts-stop-leaves-nothing.test.ts)). The
 renderer test lists its known leftovers and fails once one is fixed.
 
-Vault Pages wraps five exact functions of the client's storage window: its
-creation, its layout and measure steps, its notifications and its tab control.
+Vault Pages wraps seven exact functions of the client's storage window: its
+creation, its layout and measure steps, its notifications, its tab control and
+its two kinds of page.
 It adds two native text buttons and, while expanded, places the client's own
 pages in a grid. Rows that do not fit the screen scroll one at a time, with the
 client's own scrollbar class and its wheel message; the scrollbar keeps the
@@ -74,8 +75,11 @@ checks that the window carries the added button, so with the Feature off the
 client's own code runs unchanged. All functions are bound by exact body, so a
 changed storage window disables only this capability.
 [The client-artifact test](../tests/client-artifact/vault-pages.test.ts) runs
-the client's own window and layout code with the grid in it. Quick Item Move
-still deposits into the page last selected with a tab.
+the client's own window and layout code with the grid in it. A plain
+click on a slot of an expanded page selects that page and sends the same
+notification as its tab, so the client saves it and Quick Item Move deposits
+there. The chosen page draws the client's own selection frame. Quick Item Move
+replaces the item page's callback first; Vault Pages wraps the result.
 
 Quick Item Move wraps two exact item-slot callbacks, the native quantity-move
 helper, and the UI dispatcher already certified for Tools. Its certificate binds

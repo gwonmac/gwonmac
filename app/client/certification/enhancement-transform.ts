@@ -589,7 +589,11 @@ function resolveEnhancementTransform(
       name: "quick item quantity confirmation",
       functionIndex: quickItemMoveResolution.moveItem.localIndex + importCount,
     }] : []),
-    ...(vaultPagesResolution ? VAULT_PAGES_WRAPPED.map((name) => ({
+    // Quick Item Move replaces the item page's callback first, and Vault Pages
+    // wraps the result. That one function is theirs together.
+    ...(vaultPagesResolution ? VAULT_PAGES_WRAPPED.filter((name) => name !== "itemPage"
+      || vaultPagesResolution.wrapped.itemPage.localIndex !== quickItemMoveResolution?.inventorySlot.localIndex
+    ).map((name) => ({
       name: `vault pages ${name}`,
       functionIndex: vaultPagesResolution.wrapped[name].localIndex + importCount,
     })) : []),
@@ -746,7 +750,7 @@ function assembleEnhancementTransform(
   const quickGlobals = capabilities.quickItemMove
     ? quickItemMoveGlobals(allocateGlobals(5))
     : null;
-  const vaultGlobals = capabilities.vaultPages ? vaultPagesGlobals(allocateGlobals(4)) : null;
+  const vaultGlobals = capabilities.vaultPages ? vaultPagesGlobals(allocateGlobals(5)) : null;
   const traceGlobalBase = capabilities.teamApply
     ? allocateGlobals(PROFESSION_TRACE_WORDS)
     : 0;
@@ -929,6 +933,7 @@ function assembleEnhancementTransform(
   if (capabilities.vaultPages) {
     addedFunctionExports.push(...applyVaultPagesTransform({
       resolution: resolution.vaultPagesResolution ?? fail("Vault Pages resolution is missing"),
+      modifiersGlobal: quickGlobals?.modifiers ?? null,
       globals: vaultGlobals ?? fail("Vault Pages globals are missing"),
       types: vaultTypes ?? fail("Vault Pages function types are missing"),
       nextBodies,

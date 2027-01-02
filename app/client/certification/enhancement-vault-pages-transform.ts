@@ -29,9 +29,10 @@ type ResolvedFunction = Readonly<{ localIndex: number; typeIndex: number }>;
 
 export const VAULT_PAGES_CONFIGURE_EXPORT = "enhancement_configure_vault_pages";
 
-/** The five functions that are wrapped; the others are only called. */
+/** The functions that are wrapped; the others are only called. */
 export const VAULT_PAGES_WRAPPED = [
   "pageControl", "createWindow", "notifyWindow", "layoutWindow", "measureWindow",
+  "itemPage", "materialsPage",
 ] as const satisfies readonly (keyof VaultFunctions)[];
 type WrappedName = (typeof VAULT_PAGES_WRAPPED)[number];
 
@@ -44,6 +45,15 @@ const HEADER_BUTTONS = [CHILD.deposit, CHILD.withdraw, CHILD.depositMaterials] a
 const MESSAGE = Object.freeze({ wheel: 47, layout: 55, measure: 56, addPage: 86, selectedPage: 89, selectPage: 93 });
 /** The notification a button sends when it was clicked. */
 const CLICKED = 7;
+/** Messages of a storage page, and what its slots report for a press and release without a drag. */
+const PAGE_MESSAGE = Object.freeze({ draw: 8, notify: 49 });
+const SLOT_CLICKED = Object.freeze({ item: 8, material: 7 });
+/** The draw pass above a page's slots, and the layer the client gives frames drawn in it. */
+const OVERLAY = Object.freeze({ pass: 32, layer: 5, rect: 28 });
+/** The selection frame is drawn this much outside its rectangle; neighbours would cover that. */
+const SELECTION_OUTSET = 2;
+/** The notification the tab control sends its window when a tab was clicked; its argument is the page. */
+const PAGE_CHOSEN = 7;
 /** Messages a scrollbar takes, and the notifications it sends its window. */
 const SCROLLBAR = Object.freeze({ position: 90, setPage: 95, setPosition: 96, setRange: 97 });
 const SCROLLED = Object.freeze({ down: 7, up: 8, pageDown: 9, pageUp: 10, to: 11 });
@@ -123,6 +133,8 @@ export type VaultPagesGlobals = Readonly<{
   width: number;
   /** The bits of the wheel movement since the last row. */
   wheel: number;
+  /** The storage window the buttons were added to last. */
+  window: number;
 }>;
 export type VaultPagesTypes = Readonly<{
   configure: number; one: number; two: number; three: number;
@@ -133,7 +145,7 @@ export type VaultPagesResolution = Readonly<{
 }> | null;
 
 export function vaultPagesGlobals(base: number): VaultPagesGlobals {
-  return Object.freeze({ enabled: base, expanded: base + 1, width: base + 2, wheel: base + 3 });
+  return Object.freeze({ enabled: base, expanded: base + 1, width: base + 2, wheel: base + 3, window: base + 4 });
 }
 
 /** Resolves and rechecks every function whose exact body authorizes this Feature. */
@@ -166,6 +178,8 @@ export function resolveVaultPagesTransform(options: Readonly<{
       notifyWindow: wrapped("notifyWindow"),
       layoutWindow: wrapped("layoutWindow"),
       measureWindow: wrapped("measureWindow"),
+      itemPage: wrapped("itemPage"),
+      materialsPage: wrapped("materialsPage"),
     }),
   });
 }
@@ -378,6 +392,8 @@ export function vaultPagesShow(c: VaultPagesContext): Uint8Array {
       when(all(concat(localGet(page), i32Const(0), i32Ne), concat(localGet(tab), i32Const(0), i32Ne)),
         when(concat(globalGet(c.globals.expanded), not),
           localGet(page), localGet(sp), i32Load(0), localGet(index), i32Eq, call(c.fn.setVisible)),
+        // The selection frame moved to or from this page.
+        localGet(page), call(c.fn.redraw),
         localGet(tab), globalGet(c.globals.expanded), not, call(c.fn.setVisible),
       ),
       localGet(index), i32Const(1), add, localSet(index),
@@ -455,6 +471,7 @@ export function vaultPagesCreate(c: VaultPagesContext, original: number, refresh
     i32Const(0), i32Const(0), call(c.fn.createFrame), op(0x1a),
     leaveStack(c, bytes, sp),
     i32Const(0), globalSet(c.globals.width),
+    localGet(window), globalSet(c.globals.window),
     localGet(window), call(refresh), end,
   );
 }
@@ -683,10 +700,67 @@ export function vaultPagesControl(
   );
 }
 
+/**
+ * ({ frame, message }, wparam, lparam): expanded, a plain click on any slot of a
+ * page selects that page, as its tab does, and the selected page carries the
+ * client's own selection frame. Quick Item Move stores into that page. A click
+ * with Control or Shift, as Quick Item Move reads them, is its shortcut and
+ * changes nothing here.
+ */
+export function vaultPagesPage(
+  c: VaultPagesContext, original: number, clicked: number, modifiers: number | null,
+): Uint8Array {
+  const [message, wparam, lparam, id, frame, pages, sp, index] = [0, 1, 2, 3, 4, 5, 6, 7] as const;
+  const bytes = 32;
+  const rect = 16;
+  const is = (value: number) => concat(localGet(id), i32Const(value), i32Eq);
+  const edge = (offset: number, inset: number) => storeFloat(sp, rect + offset,
+    concat(localGet(wparam), f32Load(OVERLAY.rect + offset), f32Const(inset), fAdd));
+  return concat(
+    locals(5, 0),
+    localGet(message), i32Load(0), localSet(frame),
+    localGet(message), i32Load(4), localSet(id),
+    localGet(message), localGet(wparam), localGet(lparam), call(original),
+    when(concat(globalGet(c.globals.expanded), not, is(PAGE_MESSAGE.draw), is(PAGE_MESSAGE.notify), or, not, or), ret),
+    when(concat(is(PAGE_MESSAGE.draw), op(0x04, 0x7f),
+      localGet(wparam), i32Load(0), i32Const(OVERLAY.pass), and, not,
+      op(0x05),
+      localGet(wparam), i32Load(8), i32Const(clicked), i32Ne,
+      modifiers === null ? i32Const(0) : globalGet(modifiers), or,
+      end), ret),
+    // The client shows the same kind of page in other windows.
+    when(concat(localGet(frame), call(c.fn.parentFrame), tee(pages), not), ret),
+    when(concat(localGet(pages), call(c.fn.parentFrame), globalGet(c.globals.window), i32Ne), ret),
+    when(concat(globalGet(c.globals.window), not), ret),
+    when(concat(isOurs(c, globalGet(c.globals.window)), not), ret),
+    when(is(PAGE_MESSAGE.draw),
+      enterStack(c, bytes, sp),
+      localGet(sp), i32Const(-1), i32Store(0),
+      localGet(pages), i32Const(MESSAGE.selectedPage), i32Const(0), localGet(sp), call(c.fn.sendMessage),
+      when(concat(childOf(c, localGet(pages), concat(localGet(sp), i32Load(0))), localGet(frame), i32Eq),
+        edge(0, SELECTION_OUTSET), edge(4, SELECTION_OUTSET),
+        edge(8, -SELECTION_OUTSET), edge(12, -SELECTION_OUTSET),
+        localGet(frame), localGet(sp), i32Const(rect), add, i32Const(OVERLAY.layer),
+        i32Const(1), i32Const(0), i32Const(0), call(c.fn.drawSelection)),
+      leaveStack(c, bytes, sp), ret),
+    repeat(
+      localGet(index), i32Const(PAGE_LIMIT), op(0x4f), branchIf(1),
+      when(concat(childOf(c, localGet(pages), localGet(index)), localGet(frame), i32Eq),
+        localGet(pages), i32Const(MESSAGE.selectPage), localGet(index), i32Const(0), call(c.fn.sendMessage),
+        // A tab also tells the window, which saves the page; the message alone does not.
+        localGet(pages), i32Const(PAGE_CHOSEN), localGet(index), i32Const(0), call(c.fn.notify), ret),
+      localGet(index), i32Const(1), add, localSet(index),
+    ),
+    end,
+  );
+}
+
 /** Installs the whole Feature as one contribution. */
 export function applyVaultPagesTransform(options: Readonly<{
   resolution: NonNullable<VaultPagesResolution>;
   globals: VaultPagesGlobals;
+  /** Where Quick Item Move keeps the held Control and Shift; null when this build leaves it out. */
+  modifiersGlobal: number | null;
   types: VaultPagesTypes;
   nextBodies: Uint8Array[];
   appendFunction: (typeIndex: number, body: Uint8Array) => number;
@@ -720,6 +794,8 @@ export function applyVaultPagesTransform(options: Readonly<{
   wrap("measureWindow", (original) => vaultPagesMeasure(c, original, grid));
   wrap("layoutWindow", (original) => vaultPagesLayout(c, original, fit, grid));
   wrap("pageControl", (original) => vaultPagesControl(c, original, { measureGrid, layoutGrid, wheel, show }));
+  wrap("itemPage", (original) => vaultPagesPage(c, original, SLOT_CLICKED.item, options.modifiersGlobal));
+  wrap("materialsPage", (original) => vaultPagesPage(c, original, SLOT_CLICKED.material, options.modifiersGlobal));
   return Object.freeze([Object.freeze({
     name: VAULT_PAGES_CONFIGURE_EXPORT,
     index: append(types.configure, vaultPagesConfigure(options.globals)),

@@ -241,7 +241,7 @@ type VaultPagesFunction =
   | "isCompact" | "createFrame" | "styleFrame" | "childById" | "parentFrame"
   | "isEnabled" | "isVisible" | "setVisible" | "measureFrame" | "placeFrame"
   | "frameGeometry" | "setWidth" | "setHeight" | "resize" | "relayout" | "redraw" | "sendMessage"
-  | "setInput" | "scrollbarOwner";
+  | "setInput" | "scrollbarOwner" | "itemPage" | "materialsPage" | "drawSelection" | "notify";
 
 export interface KnownEnhancementBuild {
   /** Exact native icon draw ownership; independent of observation facts. */
